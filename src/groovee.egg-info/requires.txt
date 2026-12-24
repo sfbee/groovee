@@ -1,0 +1,11 @@
+torch
+mido
+numpy
+PySide6
+sounddevice
+python-rtmidi
+
+[dev]
+pytest
+pytest-qt
+pyinstaller
