@@ -159,6 +159,11 @@ class MainWindow(QMainWindow):
             cb_row.addWidget(cb)
         cb_row.addStretch(); lay.addLayout(cb_row)
 
+        self.sound_cb = QCheckBox("Play sound in Groovee (untick to hear only Ableton)")
+        self.sound_cb.setChecked(s.play_sound)
+        self.sound_cb.toggled.connect(self._sound_toggled)
+        lay.addWidget(self.sound_cb)
+
         self.generate_btn = QPushButton("▶  GENERATE"); self.generate_btn.setObjectName("generate")
         self.generate_btn.setEnabled(False); self.generate_btn.clicked.connect(self.generate)
         lay.addWidget(self.generate_btn)
@@ -208,11 +213,20 @@ class MainWindow(QMainWindow):
         s.allow_open_hats, s.bars, s.bpm = self.hats_cb.isChecked(), (2 if self.bars2.isChecked() else 1), self.bpm_spin.value()
         self.save_settings()
 
+    def _sound_toggled(self, on: bool):
+        self.engine.settings.play_sound = on
+        self.save_settings()
+        if not on:
+            self.player.stop()
+        elif self.current is not None:
+            self.player.start(*self.current)
+
     def _bpm_changed(self, _):
         self._remember()
         if self.current is not None:
             self.current = (self.current[0], self.bpm_spin.value())
-            self.player.start(*self.current)
+            if self.sound_cb.isChecked():
+                self.player.start(*self.current)
 
     def _refresh_send_button(self):
         ok = bool(self.midi_sender and self.midi_sender.available())
@@ -228,6 +242,8 @@ class MainWindow(QMainWindow):
         return Path(d) if d else None
 
     def start(self):
+        if self.midi_sender is not None:
+            self.midi_sender.open()  # make the "Groovee" port visible in Live right away
         if not self.engine.settings.library_paths:
             folder = self.choose_folder()
             if folder is None:
@@ -308,7 +324,9 @@ class MainWindow(QMainWindow):
         for b in (self.keep_btn, self.save_btn):
             b.setEnabled(True)
         note = " ".join(result.notes)
-        if self.player.start(result.pattern, bpm):
+        if not self.sound_cb.isChecked():
+            self.say(("Groovee sound is off; listen in Ableton. " + note).strip())
+        elif self.player.start(result.pattern, bpm):
             self.say(("Playing. " + note).strip())
         else:
             self.say("No audio output found, but you can still save the beat as a .mid. " + note)
@@ -341,7 +359,8 @@ class MainWindow(QMainWindow):
         if fav:
             self.current = (fav.pattern, fav.bpm)
             self.pattern_label.setText(pattern_text(fav.pattern))
-            self.player.start(fav.pattern, fav.bpm)
+            if self.sound_cb.isChecked():
+                self.player.start(fav.pattern, fav.bpm)
 
     def ask_save_path(self) -> Path | None:
         p, _ = QFileDialog.getSaveFileName(self, "Save beat", "groovee-beat.mid", "MIDI (*.mid)")

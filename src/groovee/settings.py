@@ -23,6 +23,7 @@ class Settings:
     allow_toms: bool = False
     allow_open_hats: bool = True
     enable_ableton_mcp: bool = False
+    play_sound: bool = True
 
 
 def _file() -> Path:

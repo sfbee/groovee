@@ -42,3 +42,11 @@ def test_enable_ableton_mcp_defaults_off_and_persists(tmp_path, monkeypatch):
     assert s.enable_ableton_mcp is False
     s.enable_ableton_mcp = True; settings.save(s)
     assert settings.load().enable_ableton_mcp is True
+
+
+def test_play_sound_defaults_on_and_persists(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROOVEE_HOME", str(tmp_path))
+    s = settings.load()
+    assert s.play_sound is True
+    s.play_sound = False; settings.save(s)
+    assert settings.load().play_sound is False

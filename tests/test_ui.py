@@ -140,7 +140,7 @@ def test_send_to_ableton_opens_port_and_streams_current_beat_then_follows_new_be
     w.generate_btn.click()
     assert w.send_btn.isEnabled()
     w.send_btn.click()
-    assert sender.opened == 1 and len(sender.sent) == 1
+    assert sender.opened >= 1 and len(sender.sent) == 1
     w.generate_btn.click()
     assert len(sender.sent) == 2  # a new beat replaces the old one in Ableton too
 
@@ -202,3 +202,53 @@ def test_closing_window_during_training_does_not_crash(qtbot, tmp_path):
     w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
     w.start(); w.close()
     assert not w._worker.isRunning()
+
+
+def sender_window(qtbot, tmp_path, player):
+    s = Settings(library_paths=[library(tmp_path)])
+    eng = Engine(s, train_kwargs=FAST)
+    sender = FakeSender()
+    w = MainWindow(eng, player, Favorites(), midi_sender=sender); qtbot.addWidget(w)
+    w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    return w, sender
+
+
+def test_midi_port_is_opened_at_launch(qtbot, tmp_path):
+    w, sender = sender_window(qtbot, tmp_path, FakePlayer())
+    assert sender.opened >= 1
+
+
+def test_unchecking_sound_stops_groovee_audio_and_generate_stays_silent(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = sender_window(qtbot, tmp_path, player)
+    w.generate_btn.click()
+    assert player.calls[-1] != "stop" and len(player.calls) == 1
+    w.sound_cb.setChecked(False)
+    assert player.calls[-1] == "stop"
+    n = len(player.calls)
+    w.generate_btn.click()
+    assert len(player.calls) == n and w.save_btn.isEnabled()
+    assert "ableton" in w.status_label.text().lower()
+
+
+def test_muted_generate_still_feeds_ableton(qtbot, tmp_path):
+    w, sender = sender_window(qtbot, tmp_path, FakePlayer())
+    w.generate_btn.click(); w.send_btn.click()
+    w.sound_cb.setChecked(False)
+    before = len(sender.sent)
+    w.generate_btn.click()
+    assert len(sender.sent) == before + 1
+
+
+def test_rechecking_sound_resumes_current_beat(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = sender_window(qtbot, tmp_path, player)
+    w.generate_btn.click(); w.sound_cb.setChecked(False); w.sound_cb.setChecked(True)
+    assert player.calls[-1][1] == w.bpm_spin.value()
+
+
+def test_sound_choice_persists(qtbot, tmp_path):
+    from groovee import settings as st
+    w, _ = sender_window(qtbot, tmp_path, FakePlayer())
+    w.sound_cb.setChecked(False)
+    assert st.load().play_sound is False
