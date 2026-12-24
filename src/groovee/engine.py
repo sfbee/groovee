@@ -1,0 +1,114 @@
+import threading
+from typing import Callable
+
+from .data.dataset import build_dataset
+from .data.tokens import Pattern, Vocab
+from .library.scanner import ScanResult, Song, scan
+from .model import train as train_mod
+from .model.evaluate import fit_markov
+from .model.generate import GenerationOptions, GenerationResult, NotTrained, generate
+from .model.markov import MarkovModel
+from .model.train import library_fingerprint, train
+from .settings import Settings, genre_for
+
+
+class Engine:
+    """Qt-free core: scan libraries, train/cached model, generate patterns."""
+
+    def __init__(self, settings: Settings, train_kwargs: dict | None = None):
+        self.settings = settings
+        self._train_kwargs = train_kwargs or {}
+        self._lock = threading.Lock()
+        self.songs: list[Song] = []
+        self.warnings: list[str] = []
+        self.skipped: list[tuple] = []
+        self.message = "Add a folder of MIDI files to get started."
+        self._trained = None
+        self._markov: MarkovModel | None = None
+        self._training_patterns: set[Pattern] = set()
+        self._artists: list[str] = []
+        self._genres: list[str] = []
+        self._fingerprint = ""
+
+    # -- library -------------------------------------------------------
+    def refresh_library(self) -> ScanResult:
+        res = scan(list(self.settings.library_paths))
+        self.songs, self.warnings = res.songs, res.warnings
+        if not self.settings.library_paths:
+            self.message = "Add a folder of MIDI files to get started."
+        elif not self.songs:
+            self.message = "No MIDI files found in your folder(s). Add a folder with .mid files."
+        return res
+
+    @property
+    def ready(self) -> bool:
+        return self._trained is not None
+
+    @property
+    def can_generate(self) -> bool:
+        return self._trained is not None or self._markov is not None
+
+    def artists(self) -> list[str]:
+        return list(self._artists)
+
+    def genres(self) -> list[str]:
+        return list(self._genres)
+
+    # -- training ------------------------------------------------------
+    def ensure_trained(self, progress: Callable[[float], None]) -> None:
+        with self._lock:
+            self._ensure_trained(progress)
+
+    def _ensure_trained(self, progress):
+        if not self.songs:
+            self._trained = self._markov = None
+            self._artists, self._genres = [], []
+            return
+        fp = library_fingerprint(self.songs, self.settings.artist_genres)
+        if fp == self._fingerprint and self._trained is not None:
+            progress(1.0)
+            return
+        self.message = "Learning your drummers…"
+        genres = {genre_for(self.settings, s.artist) for s in self.songs}
+        vocab = Vocab.build({s.artist for s in self.songs}, genres)
+        bundle = build_dataset(self.songs, self.settings, vocab)
+        self.skipped = list(bundle.skipped)
+        if not (bundle.train or bundle.val):
+            self._trained = self._markov = None
+            self._artists, self._genres = [], []
+            self.message = "None of those MIDI files had usable 4/4 drum parts."
+            return
+        # quick baseline is usable immediately, while the transformer finishes
+        self._markov = fit_markov(bundle)
+        self._training_patterns = {e.pattern for e in bundle.train + bundle.val}
+        self._artists = sorted(bundle.stats)
+        self._genres = sorted(g for g in genres if g != "unknown")
+        cached = train_mod.load()
+        if cached is not None and cached.fingerprint == fp:
+            self._trained = cached
+            progress(1.0)
+        else:
+            tm = train(bundle, vocab, progress, fingerprint=fp, **self._train_kwargs)
+            train_mod.save(tm)
+            self._trained = tm
+        self._fingerprint = fp
+        self.message = f"Ready: learned from {len(self.songs) - len(self.skipped)} songs by {len(self._artists)} artists."
+
+    # -- generation ----------------------------------------------------
+    def make_options(self, style: str | None, blend: str | None = None, **overrides) -> GenerationOptions:
+        def split(name):
+            if name in self._artists or (name and name not in self._genres):
+                return name, genre_for(self.settings, name) if name else None
+            return None, name
+        artist, genre = split(style) if style else (None, None)
+        b_artist, b_genre = split(blend) if blend else (None, None)
+        base = dict(artist=artist, genre=genre, blend_artist=b_artist, blend_genre=b_genre,
+                    bars=self.settings.bars, allow_fills=self.settings.allow_fills,
+                    allow_toms=self.settings.allow_toms, allow_open_hats=self.settings.allow_open_hats)
+        base.update(overrides)
+        return GenerationOptions(**base)
+
+    def generate(self, opts: GenerationOptions) -> GenerationResult:
+        if not self.can_generate:
+            raise NotTrained("Groovee is still learning your library.")
+        return generate(self._trained, self._markov, opts, self._training_patterns)
