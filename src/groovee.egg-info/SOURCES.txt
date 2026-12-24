@@ -1,7 +1,0 @@
-pyproject.toml
-src/groovee/__init__.py
-src/groovee.egg-info/PKG-INFO
-src/groovee.egg-info/SOURCES.txt
-src/groovee.egg-info/dependency_links.txt
-src/groovee.egg-info/requires.txt
-src/groovee.egg-info/top_level.txt
