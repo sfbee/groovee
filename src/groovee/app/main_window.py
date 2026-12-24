@@ -4,7 +4,7 @@ from PySide6.QtCore import QMimeData, Qt, QTimer, QUrl
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
     QGridLayout,
-    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QComboBox,
 )
@@ -13,13 +13,14 @@ from .. import settings as settings_store
 from ..data.tokens import Pattern
 from ..drums.vocab import PIECES
 from ..ableton.mcp_push import push_pattern, set_live_tempo
+from ..ai.describe import describe, find_claude
 from ..engine import Engine
 from ..kit import default_kit, kit_from_dict, kit_to_dict
 from ..export.midi_out import pattern_to_midi
 from ..favorites import Favorites
 from ..model.generate import NotTrained
 from ..paths import app_support_dir
-from .workers import TrainWorker
+from .workers import DescribeWorker, TrainWorker
 
 NONE_LABEL = "(none)"
 STYLE_CSS = """
@@ -182,8 +183,11 @@ class SettingsDialog(QDialog):
 
 class MainWindow(QMainWindow):
     def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None, mcp_push=push_pattern,
-                 mcp_tempo=set_live_tempo):
+                 mcp_tempo=set_live_tempo, describer=describe, describe_available=None):
         super().__init__()
+        self.describer = describer
+        self._describe_worker = None
+        self._describe_available = (find_claude() is not None) if describe_available is None else describe_available
         self.engine, self.player, self.favorites, self.midi_sender = engine, player, favorites, midi_sender
         self.mcp_push = mcp_push
         self.mcp_tempo = mcp_tempo
@@ -204,6 +208,17 @@ class MainWindow(QMainWindow):
         title = QLabel("<h2>Groovee</h2>"); head.addWidget(title); head.addStretch()
         self.settings_btn = QPushButton("⚙ Settings"); self.settings_btn.clicked.connect(self.open_settings)
         head.addWidget(self.settings_btn); lay.addLayout(head)
+
+        desc_row = QHBoxLayout()
+        self.describe_edit = QLineEdit(); self.describe_edit.setPlaceholderText(
+            "Describe it: “fast and angry, like early D4, 2 bars, no ride”")
+        self.describe_btn = QPushButton("✨ Describe")
+        self.describe_edit.returnPressed.connect(self.describe_request)
+        self.describe_btn.clicked.connect(self.describe_request)
+        desc_row.addWidget(self.describe_edit, 1); desc_row.addWidget(self.describe_btn)
+        lay.addLayout(desc_row)
+        for wdg in (self.describe_edit, self.describe_btn):
+            wdg.setVisible(self._describe_available)
 
         style_row = QHBoxLayout()
         self.style_combo = QComboBox(); self.blend_combo = QComboBox()
@@ -420,6 +435,46 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self)
         dlg.exec()
 
+    # -- describe (ask Claude to pick the settings) --------------------
+    def describe_request(self):
+        text = self.describe_edit.text().strip()
+        if not text or self._describe_worker is not None:
+            return
+        styles = self.engine.artists() + self.engine.genres()
+        self.describe_btn.setEnabled(False)
+        self.say("Asking Claude…")
+        w = self._describe_worker = DescribeWorker(self.describer, text, styles, self)
+        w.done.connect(self._describe_done); w.failed.connect(self._describe_failed)
+        w.finished.connect(self._describe_finished)
+        w.start()
+
+    def _describe_finished(self):
+        self._describe_worker = None
+        self.describe_btn.setEnabled(True)
+
+    def _describe_failed(self, message: str):
+        self.say(message)
+
+    def _describe_done(self, req):
+        if req.style and self.style_combo.findText(req.style) >= 0:
+            self.style_combo.setCurrentText(req.style)
+        self.blend_combo.setCurrentText(req.blend if req.blend and self.blend_combo.findText(req.blend) >= 0 else NONE_LABEL)
+        if req.bars:
+            self.bars_combo.setCurrentText(str(req.bars))
+        for cb, v in ((self.fills_cb, req.allow_fills), (self.toms_cb, req.allow_toms), (self.hats_cb, req.allow_open_hats)):
+            if v is not None:
+                cb.setChecked(v)
+        if req.bpm:
+            self.bpm_spin.setValue(req.bpm)  # after style, which may auto-set the tempo
+        kit = kit_to_dict(self.current_kit())
+        for name in kit:
+            kit[name]["enabled"] = name not in req.drums_off
+        self.engine.settings.kit = kit
+        self.save_settings(); self.apply_kit(restart=False)
+        self.generate()
+        if req.drums_off:
+            self.say(self.status_label.text() + " Drums off: " + ", ".join(req.drums_off) + " (see Kit…).")
+
     # -- generating ----------------------------------------------------
     def generate(self):
         style = self.style_combo.currentText() or None
@@ -507,6 +562,9 @@ class MainWindow(QMainWindow):
         if self._worker is not None and self._worker.isRunning():
             if not self._worker.wait(30000):
                 self._worker.terminate(); self._worker.wait()
+        dw = self._describe_worker
+        if dw is not None and dw.isRunning() and not dw.wait(2000):
+            dw.terminate(); dw.wait()
         self.player.stop()
         if self.midi_sender:
             self.midi_sender.stop()

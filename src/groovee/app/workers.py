@@ -19,3 +19,18 @@ class TrainWorker(QThread):
             self.finished_ok.emit()
         except Exception as e:  # surface plain-English failure to the UI
             self.failed.emit(str(e))
+
+
+class DescribeWorker(QThread):
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, describer, text: str, styles: list[str], parent=None):
+        super().__init__(parent)
+        self.describer, self.text, self.styles = describer, text, styles
+
+    def run(self):
+        try:
+            self.done.emit(self.describer(self.text, self.styles))
+        except Exception as e:  # DescribeError carries a plain-English message
+            self.failed.emit(str(e))

@@ -397,3 +397,61 @@ def test_level_control_feeds_sender_and_saved_midi(qtbot, tmp_path, monkeypatch)
     w.save_btn.click()
     vel = {m.velocity for t in mido.MidiFile(out).tracks for m in t if m.type == "note_on" and m.velocity and m.note == 36}
     assert vel == {45}
+
+
+# -- Describe (asks the local claude CLI to pick settings) --------------------
+from groovee.ai.describe import DescribeError, Request
+
+
+def describe_window(qtbot, tmp_path, describer, available=True):
+    s = Settings(library_paths=[library(tmp_path)])
+    eng = Engine(s, train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites(), describer=describer, describe_available=available)
+    qtbot.addWidget(w)
+    w.start()
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    return w
+
+
+def test_describe_row_hidden_when_claude_unavailable(qtbot, tmp_path):
+    w = describe_window(qtbot, tmp_path, lambda t, styles: Request(), available=False)
+    assert w.describe_edit.isHidden() and w.describe_btn.isHidden()
+
+
+def test_describe_applies_settings_and_generates(qtbot, tmp_path):
+    seen = {}
+    def fake(text, styles):
+        seen["text"], seen["styles"] = text, styles
+        return Request(style="A", bpm=222, bars=3, allow_fills=True, drums_off=["ride"])
+    w = describe_window(qtbot, tmp_path, fake)
+    w.describe_edit.setText("fast, 3 bars, fills, no ride")
+    w.describe_btn.click()
+    qtbot.waitUntil(lambda: w.current is not None, timeout=10000)
+    assert seen["text"] == "fast, 3 bars, fills, no ride" and "A" in seen["styles"]
+    assert w.bpm_spin.value() == 222 and w.bars_combo.currentText() == "3" and w.fills_cb.isChecked()
+    assert len(w.current[0]) == 3 and w.current[1] == 222
+    assert w.engine.settings.kit["ride"]["enabled"] is False and w.engine.settings.kit["kick"]["enabled"] is True
+
+
+def test_describe_leaves_unmentioned_settings_alone(qtbot, tmp_path):
+    w = describe_window(qtbot, tmp_path, lambda t, styles: Request(bars=2))
+    w.bpm_spin.setValue(150); w.fills_cb.setChecked(True)
+    w.describe_edit.setText("two bars"); w.describe_btn.click()
+    qtbot.waitUntil(lambda: w.current is not None, timeout=10000)
+    assert w.bpm_spin.value() == 150 and w.fills_cb.isChecked()
+
+
+def test_describe_failure_shows_message_and_does_not_generate(qtbot, tmp_path):
+    def boom(text, styles):
+        raise DescribeError("Claude took too long to answer. Try again.")
+    w = describe_window(qtbot, tmp_path, boom)
+    w.describe_edit.setText("anything"); w.describe_btn.click()
+    qtbot.waitUntil(lambda: "took too long" in w.status_label.text(), timeout=10000)
+    assert w.current is None and w.describe_btn.isEnabled()
+
+
+def test_describe_ignores_empty_text(qtbot, tmp_path):
+    calls = []
+    w = describe_window(qtbot, tmp_path, lambda t, s: calls.append(t) or Request())
+    w.describe_edit.setText("   "); w.describe_btn.click()
+    assert calls == [] and w.current is None
