@@ -220,3 +220,16 @@ def test_tom_groove_ignored_when_tom_is_switched_off_in_the_kit(world):
     pat = G.generate(tm, mk, opts(tom_groove=True, disabled_bits=TOM_BIT), train_set).pattern
     assert not any(s & TOM_BIT for b in pat for s in b)
     assert any(s & HAT_BITS for b in pat for s in b)
+
+
+def test_tom_groove_still_works_when_the_hats_are_switched_off(world):
+    """'Only kick, tom and snare': the toms must carry the pulse (not the snare, which used to take over)."""
+    tm, mk, train_set = world
+    off = 4 | 8 | 16 | 32  # closed hat, open hat, crash, ride
+    for seed in range(5):
+        bar = G.generate(tm, mk, opts(tom_groove=True, disabled_bits=off, seed=seed), train_set).pattern[0]
+        assert not any(s & off for s in bar)
+        assert sum(1 for s in bar if s & TOM_BIT) >= 4
+        snares = [i for i, s in enumerate(bar) if s & SNARE_BIT]
+        assert 4 in snares and 12 in snares and len(snares) <= 3  # backbeat, not snare 8ths
+        assert bar[0] & KICK_BIT

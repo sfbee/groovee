@@ -1,5 +1,5 @@
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import torch
 
@@ -126,6 +126,11 @@ def _apply_tom_groove(p: Pattern, disabled: int = 0) -> Pattern:
 def generate(trained: TrainedModel | None, markov: MarkovModel | None,
              opts: GenerationOptions, training_patterns: set[Pattern]) -> GenerationResult:
     notes: list[str] = []
+    final_disabled = opts.disabled_bits
+    if opts.tom_groove and not final_disabled & TOM_BIT:
+        # The pulse is sampled as hats and moved onto the toms afterwards. If the hats were switched off
+        # before sampling, the model would hand the pulse to the snare instead.
+        opts = replace(opts, disabled_bits=final_disabled & ~TIMEKEEPING_BITS)
     have_baseline = markov is not None and markov.n_bars(None) > 0
     small = bool(opts.artist) and markov is not None and markov.n_bars(opts.artist) < MIN_ARTIST_BARS
     if trained is None and not have_baseline:
@@ -154,7 +159,7 @@ def generate(trained: TrainedModel | None, markov: MarkovModel | None,
             pattern = _make_novel(pattern, training_patterns, rng, forbid)
             notes.append("Tweaked slightly so it isn't a copy of a song.")
     if opts.tom_groove:
-        pattern = _apply_tom_groove(pattern, opts.disabled_bits)
+        pattern = _strip(_apply_tom_groove(pattern, final_disabled), final_disabled)
     if opts.allow_fills or opts.allow_toms:
         pattern = _apply_fill(pattern, opts.allow_toms, opts.disabled_bits)
     return GenerationResult(pattern, "transformer" if use_transformer else "markov", notes)
