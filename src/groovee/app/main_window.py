@@ -124,6 +124,7 @@ class MainWindow(QMainWindow):
         self.mcp_push = mcp_push
         self.current: tuple[Pattern, int] | None = None
         self._worker = None
+        self._retrain_requested = False
         self._count = 0
         self.setWindowTitle("Groovee")
         self.setStyleSheet(STYLE_CSS)
@@ -238,7 +239,9 @@ class MainWindow(QMainWindow):
 
     def start_training(self):
         if self._worker is not None and self._worker.isRunning():
+            self._retrain_requested = True  # run again once the current pass finishes
             return
+        self._retrain_requested = False
         self.generate_btn.setEnabled(False)
         self.say("Learning your drummers…")
         self.progress_bar.setValue(0); self.progress_bar.show()
@@ -249,6 +252,10 @@ class MainWindow(QMainWindow):
         self._worker.start()
 
     def _training_done(self):
+        if self._retrain_requested:
+            self._worker.wait()
+            self.start_training()
+            return
         self.progress_bar.hide()
         prev, prev_b = self.style_combo.currentText(), self.blend_combo.currentText()
         styles = self.engine.artists() + self.engine.genres()
@@ -362,6 +369,10 @@ class MainWindow(QMainWindow):
         self.say(self.mcp_push(*self.current).message)
 
     def closeEvent(self, e):
+        self._retrain_requested = False
+        if self._worker is not None and self._worker.isRunning():
+            if not self._worker.wait(30000):
+                self._worker.terminate(); self._worker.wait()
         self.player.stop()
         if self.midi_sender:
             self.midi_sender.stop()

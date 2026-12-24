@@ -176,3 +176,29 @@ def test_push_failure_message_shown(qtbot, tmp_path):
     qtbot.addWidget(w); w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
     w.generate_btn.click(); w.push_btn.click()
     assert "reach ableton" in w.status_label.text().lower()
+
+
+def test_generate_before_ready_shows_message_not_exception(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    w.generate()  # engine never trained
+    assert "learning" in w.status_label.text().lower()
+
+
+def test_folder_added_during_training_is_not_lost(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    w.start()  # training in progress
+    second = tmp_path / "lib2" / "B"; second.mkdir(parents=True)
+    for i in range(3):
+        make_midi(second / f"s{i}.mid", [GROOVE] * 4)
+    w.add_library_folder(tmp_path / "lib2")
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled() and "B" in eng.artists(), timeout=60000)
+    assert set(eng.artists()) == {"A", "B"}
+
+
+def test_closing_window_during_training_does_not_crash(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    w.start(); w.close()
+    assert not w._worker.isRunning()

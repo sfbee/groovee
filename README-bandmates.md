@@ -4,7 +4,7 @@ Click a button, hear a new drum beat in the style of your favourite punk band, t
 
 ## Getting started
 1. Unzip **Groovee.zip** and drag **Groovee** into your Applications folder.
-2. The first time, **right-click Groovee → Open → Open** (the app isn't from the App Store, so macOS asks once).
+2. The first time, macOS will say it can't check the app (it isn't from the App Store). Try to open it once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to Groovee. On older macOS versions you can instead right-click Groovee → Open → Open.
 3. Pick the folder of MIDI files when asked. Groovee spends a few seconds learning, then press **GENERATE**.
 
 ## Using it
