@@ -49,3 +49,12 @@ def test_genre_comes_from_settings(midi_factory):
     songs = make_songs(midi_factory, 1, "Weezer")
     b = build_dataset(songs, Settings(), Vocab.build(["Weezer"], ["indie-rock"]))
     assert {e.genre for e in b.train + b.val} == {"indie-rock"}
+
+
+def test_non_driving_bars_excluded_from_training(midi_factory):
+    halftime = [(0, K), (0, H), (2, H), (6, S), (10, S), (14, S), (4, H), (8, H)]  # snare off the backbone
+    p = midi_factory("h.mid", [GROOVE, halftime, GROOVE])
+    b = build_dataset([Song(p, "A", "h", False)], Settings(), Vocab.build(["A"], []))
+    from groovee.drums.groove import is_driving
+    assert b.train and all(is_driving(bar) for e in b.train + b.val for bar in e.pattern)
+    assert all(len(e.pattern) == 1 for e in b.train + b.val)  # the bad bar splits the 2-bar window

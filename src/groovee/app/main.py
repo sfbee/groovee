@@ -1,0 +1,24 @@
+import sys
+
+from PySide6.QtWidgets import QApplication
+
+from .. import settings as settings_store
+from ..audio.player import Player
+from ..engine import Engine
+from ..favorites import Favorites
+from .main_window import MainWindow
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("Groovee")
+    engine = Engine(settings_store.load())
+    win = MainWindow(engine, Player(), Favorites())
+    win.resize(560, 760)
+    win.show()
+    win.start()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

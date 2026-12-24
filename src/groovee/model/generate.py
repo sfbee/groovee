@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import torch
 
 from ..data.tokens import BOS, N_MASKS, STEP_BASE, Pattern, decode
+from ..drums.groove import add_timekeeping, is_driving
 from ..drums.vocab import KICK_BIT, OPEN_HAT_BIT, SNARE_BIT, STEPS_PER_BAR, TOM_BIT
 from .markov import MarkovModel
 from .train import TrainedModel
@@ -66,23 +67,20 @@ def _sample_transformer(tm: TrainedModel, opts: GenerationOptions, gen: torch.Ge
 
 
 def _passes(p: Pattern, training: set[Pattern]) -> bool:
-    if not p[0][0] & KICK_BIT:
-        return False
-    for bar in p:
-        if not (bar[4] & SNARE_BIT and bar[12] & SNARE_BIT):
-            return False
-        if sum(1 for m in bar if m) < 4:
-            return False
-    return p not in training
+    return all(is_driving(bar) for bar in p) and p not in training
 
 
 def _repair(p: Pattern) -> Pattern:
     bars = [list(b) for b in p]
-    bars[0][0] |= KICK_BIT
     for b in bars:
+        b[0] |= KICK_BIT
         b[4] |= SNARE_BIT
         b[12] |= SNARE_BIT
-    return tuple(tuple(b) for b in bars)
+        for i in range(STEPS_PER_BAR):  # break up snare rolls: drop off-backbone snares touching another snare
+            near = (i > 0 and b[i - 1] & SNARE_BIT) or (i < STEPS_PER_BAR - 1 and b[i + 1] & SNARE_BIT)
+            if i not in (4, 12) and b[i] & SNARE_BIT and near:
+                b[i] &= ~SNARE_BIT
+    return tuple(add_timekeeping(tuple(b)) for b in bars)
 
 
 def _make_novel(p: Pattern, training: set[Pattern], rng: random.Random, forbid: int) -> Pattern:
@@ -94,7 +92,7 @@ def _make_novel(p: Pattern, training: set[Pattern], rng: random.Random, forbid: 
             bi, s = rng.choice(spots)
             bars[bi][s] ^= rng.choice((KICK_BIT, 1 << 2))
         cand = tuple(tuple(m & ~forbid for m in b) for b in bars)
-        if cand not in training:
+        if cand not in training and all(is_driving(b) for b in cand):
             return cand
     return p
 

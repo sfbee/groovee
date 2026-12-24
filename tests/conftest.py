@@ -32,3 +32,7 @@ def midi_factory(tmp_path):
     def _f(name, bars, **kw):
         return make_midi(tmp_path / name, bars, **kw)
     return _f
+
+
+import os
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

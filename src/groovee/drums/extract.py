@@ -15,6 +15,7 @@ def extract_bars(path: Path) -> list[tuple[int, ...]]:
             return []
         hits: list[tuple[int, int]] = []
         sigs: list[tuple[int, int, int]] = []
+        notes_seen: dict[int, int] = {}
         for track in mid.tracks:
             t = 0
             for msg in track:
@@ -25,10 +26,15 @@ def extract_bars(path: Path) -> list[tuple[int, ...]]:
                     bit = note_to_bit(msg.note)
                     if bit is not None:
                         hits.append((t, bit))
+                        notes_seen[msg.note] = notes_seen.get(msg.note, 0) + 1
     except Exception:
         return []
     if not hits:
         return []
+    # Songsterr often exports the timekeeping hi-hat as GM 46 (open). If a file's 46s outnumber its
+    # 42/44s, treat them as the closed hat so "open hat" stays an accent, not the main hat.
+    if notes_seen.get(46, 0) > notes_seen.get(42, 0) + notes_seen.get(44, 0):
+        hits = [(t, 2 if b == 3 else b) for t, b in hits]
     sigs.sort()
     if not sigs or sigs[0][0] > 0:
         sigs.insert(0, (0, 4, 4))

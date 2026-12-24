@@ -1,0 +1,347 @@
+from pathlib import Path
+
+from PySide6.QtCore import QMimeData, Qt, QUrl
+from PySide6.QtGui import QDrag
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+    QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton, QRadioButton,
+    QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QComboBox,
+)
+
+from .. import settings as settings_store
+from ..data.tokens import Pattern
+from ..drums.vocab import PIECES
+from ..engine import Engine
+from ..export.midi_out import pattern_to_midi
+from ..favorites import Favorites
+from ..model.generate import NotTrained
+from ..paths import app_support_dir
+from .workers import TrainWorker
+
+NONE_LABEL = "(none)"
+STYLE_CSS = """
+QPushButton#generate { font-size: 28px; font-weight: 700; padding: 22px; border-radius: 14px;
+                       background: #e8553d; color: white; }
+QPushButton#generate:disabled { background: #bdbdbd; }
+QPushButton#generate:hover:!disabled { background: #f06a52; }
+QLabel#pattern { font-family: Menlo, monospace; font-size: 13px; }
+"""
+
+
+def pattern_text(pattern: Pattern) -> str:
+    lines = []
+    for bit, name in enumerate(PIECES):
+        row = ""
+        for bar in pattern:
+            row += "".join("x" if m & (1 << bit) else "·" for m in bar) + " "
+        lines.append(f"{name:<11}{row}")
+    return "\n".join(lines)
+
+
+class DragHandle(QLabel):
+    """Drag this onto an Ableton track to drop the current beat as a MIDI clip."""
+
+    def __init__(self, window):
+        super().__init__("⠿ Drag current beat into Ableton")
+        self._w = window
+        self.setAlignment(Qt.AlignCenter)
+        self.setStyleSheet("border: 1px dashed #999; border-radius: 8px; padding: 8px; color: #555;")
+
+    def mouseMoveEvent(self, e):
+        if self._w.current is None or not (e.buttons() & Qt.LeftButton):
+            return
+        pattern, bpm = self._w.current
+        path = pattern_to_midi(pattern, bpm, app_support_dir() / "drag" / "groovee-beat.mid")
+        mime = QMimeData(); mime.setUrls([QUrl.fromLocalFile(str(path))])
+        drag = QDrag(self); drag.setMimeData(mime); drag.exec(Qt.CopyAction)
+
+
+class FavoritesList(QListWidget):
+    def __init__(self, favorites: Favorites):
+        super().__init__()
+        self.favorites = favorites
+        self.setDragEnabled(True)
+        self.setDragDropMode(QAbstractItemView.DragOnly)
+
+    def mimeData(self, items):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.favorites.midi_path(i.data(Qt.UserRole)))) for i in items])
+        return mime
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, window: "MainWindow"):
+        super().__init__(window)
+        self.w = window
+        self.setWindowTitle("Groovee settings")
+        self.resize(520, 420)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("<b>MIDI folders Groovee learns from</b>"))
+        self.folders = QListWidget(); lay.addWidget(self.folders)
+        row = QHBoxLayout()
+        add = QPushButton("Add folder…"); rm = QPushButton("Remove selected")
+        add.clicked.connect(lambda: window.add_library_folder(window.choose_folder()))
+        rm.clicked.connect(lambda: self.folders.currentItem() and window.remove_library_folder(Path(self.folders.currentItem().text())))
+        row.addWidget(add); row.addWidget(rm); lay.addLayout(row)
+        lay.addWidget(QLabel("<b>Genre for each artist</b> (double-click to edit)"))
+        self.table = QTableWidget(0, 2); self.table.setHorizontalHeaderLabels(["Artist", "Genre"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.itemChanged.connect(self._genre_edited)
+        lay.addWidget(self.table)
+        retrain = QPushButton("Re-learn now"); retrain.clicked.connect(window.start_training)
+        lay.addWidget(retrain)
+        self.refresh()
+
+    def refresh(self):
+        self.folders.clear()
+        for p in self.w.engine.settings.library_paths:
+            self.folders.addItem(str(p))
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        for a in self.w.engine.artists():
+            r = self.table.rowCount(); self.table.insertRow(r)
+            item = QTableWidgetItem(a); item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            self.table.setItem(r, 0, item)
+            self.table.setItem(r, 1, QTableWidgetItem(settings_store.genre_for(self.w.engine.settings, a)))
+        self.table.blockSignals(False)
+
+    def _genre_edited(self, item):
+        if item.column() == 1:
+            artist = self.table.item(item.row(), 0).text()
+            self.w.engine.settings.artist_genres[artist] = item.text().strip() or "unknown"
+            self.w.save_settings()
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None):
+        super().__init__()
+        self.engine, self.player, self.favorites, self.midi_sender = engine, player, favorites, midi_sender
+        self.current: tuple[Pattern, int] | None = None
+        self._worker = None
+        self._count = 0
+        self.setWindowTitle("Groovee")
+        self.setStyleSheet(STYLE_CSS)
+        s = engine.settings
+        root = QWidget(); self.setCentralWidget(root)
+        lay = QVBoxLayout(root)
+
+        head = QHBoxLayout()
+        title = QLabel("<h2>Groovee</h2>"); head.addWidget(title); head.addStretch()
+        self.settings_btn = QPushButton("⚙ Settings"); self.settings_btn.clicked.connect(self.open_settings)
+        head.addWidget(self.settings_btn); lay.addLayout(head)
+
+        style_row = QHBoxLayout()
+        self.style_combo = QComboBox(); self.blend_combo = QComboBox()
+        style_row.addWidget(QLabel("Style:")); style_row.addWidget(self.style_combo, 2)
+        style_row.addWidget(QLabel("blend with:")); style_row.addWidget(self.blend_combo, 2)
+        lay.addLayout(style_row)
+
+        tempo_row = QHBoxLayout()
+        self.bpm_spin = QSpinBox(); self.bpm_spin.setRange(60, 260); self.bpm_spin.setValue(s.bpm)
+        self.bars1 = QRadioButton("1 bar"); self.bars2 = QRadioButton("2 bars")
+        (self.bars2 if s.bars == 2 else self.bars1).setChecked(True)
+        tempo_row.addWidget(QLabel("Tempo:")); tempo_row.addWidget(self.bpm_spin); tempo_row.addWidget(QLabel("BPM"))
+        tempo_row.addSpacing(20); tempo_row.addWidget(self.bars1); tempo_row.addWidget(self.bars2); tempo_row.addStretch()
+        lay.addLayout(tempo_row)
+
+        cb_row = QHBoxLayout()
+        self.fills_cb = QCheckBox("Allow fills"); self.toms_cb = QCheckBox("Allow tom rolls")
+        self.hats_cb = QCheckBox("Open hats")
+        self.fills_cb.setChecked(s.allow_fills); self.toms_cb.setChecked(s.allow_toms); self.hats_cb.setChecked(s.allow_open_hats)
+        for cb in (self.fills_cb, self.toms_cb, self.hats_cb):
+            cb_row.addWidget(cb)
+        cb_row.addStretch(); lay.addLayout(cb_row)
+
+        self.generate_btn = QPushButton("▶  GENERATE"); self.generate_btn.setObjectName("generate")
+        self.generate_btn.setEnabled(False); self.generate_btn.clicked.connect(self.generate)
+        lay.addWidget(self.generate_btn)
+
+        self.pattern_label = QLabel("Pick a style and press Generate."); self.pattern_label.setObjectName("pattern")
+        lay.addWidget(self.pattern_label)
+
+        act = QHBoxLayout()
+        self.keep_btn = QPushButton("♥ Keep"); self.save_btn = QPushButton("Save .mid…")
+        self.send_btn = QPushButton("Send to Ableton")
+        for b in (self.keep_btn, self.save_btn, self.send_btn):
+            b.setEnabled(False); act.addWidget(b)
+        self.keep_btn.clicked.connect(self.keep); self.save_btn.clicked.connect(self.save_midi)
+        self.send_btn.clicked.connect(self.send_to_ableton)
+        lay.addLayout(act)
+        lay.addWidget(DragHandle(self))
+
+        lay.addWidget(QLabel("<b>Favorites</b> (drag one into Ableton)"))
+        self.favorites_list = FavoritesList(favorites); self.favorites_list.setMaximumHeight(110)
+        self.favorites_list.itemDoubleClicked.connect(self.play_favorite)
+        lay.addWidget(self.favorites_list)
+        rm = QPushButton("Remove favorite"); rm.clicked.connect(self.remove_favorite); lay.addWidget(rm)
+
+        self.progress_bar = QProgressBar(); self.progress_bar.setRange(0, 100); self.progress_bar.hide()
+        lay.addWidget(self.progress_bar)
+        self.status_label = QLabel(engine.message); self.status_label.setWordWrap(True)
+        lay.addWidget(self.status_label)
+
+        for w in (self.fills_cb, self.toms_cb, self.hats_cb):
+            w.toggled.connect(self._remember)
+        self.bars1.toggled.connect(self._remember)
+        self.bpm_spin.valueChanged.connect(self._bpm_changed)
+        self._reload_favorites()
+        self._refresh_send_button()
+
+    # -- plumbing ------------------------------------------------------
+    def say(self, text: str):
+        self.status_label.setText(text)
+
+    def save_settings(self):
+        settings_store.save(self.engine.settings)
+
+    def _remember(self):
+        s = self.engine.settings
+        s.allow_fills, s.allow_toms = self.fills_cb.isChecked(), self.toms_cb.isChecked()
+        s.allow_open_hats, s.bars, s.bpm = self.hats_cb.isChecked(), (2 if self.bars2.isChecked() else 1), self.bpm_spin.value()
+        self.save_settings()
+
+    def _bpm_changed(self, _):
+        self._remember()
+        if self.current is not None:
+            self.current = (self.current[0], self.bpm_spin.value())
+            self.player.start(*self.current)
+
+    def _refresh_send_button(self):
+        ok = bool(self.midi_sender and self.midi_sender.available())
+        self.send_btn.setVisible(ok or self.midi_sender is not None)
+        self.send_btn.setToolTip("" if ok else "No MIDI port available yet.")
+
+    # -- library / training -------------------------------------------
+    def choose_folder(self) -> Path | None:
+        d = QFileDialog.getExistingDirectory(self, "Choose a folder of MIDI files")
+        return Path(d) if d else None
+
+    def start(self):
+        if not self.engine.settings.library_paths:
+            folder = self.choose_folder()
+            if folder is None:
+                self.say("Add a folder of MIDI files (⚙ Settings) to get started.")
+                return
+            self.engine.settings.library_paths.append(folder)
+            self.save_settings()
+        self.start_training()
+
+    def start_training(self):
+        if self._worker is not None and self._worker.isRunning():
+            return
+        self.generate_btn.setEnabled(False)
+        self.say("Learning your drummers…")
+        self.progress_bar.setValue(0); self.progress_bar.show()
+        self._worker = TrainWorker(self.engine)
+        self._worker.progress.connect(lambda f: self.progress_bar.setValue(int(f * 100)))
+        self._worker.finished_ok.connect(self._training_done)
+        self._worker.failed.connect(lambda m: self.say(f"Something went wrong while learning: {m}"))
+        self._worker.start()
+
+    def _training_done(self):
+        self.progress_bar.hide()
+        prev, prev_b = self.style_combo.currentText(), self.blend_combo.currentText()
+        styles = self.engine.artists() + self.engine.genres()
+        self.style_combo.clear(); self.style_combo.addItems(styles)
+        self.blend_combo.clear(); self.blend_combo.addItems([NONE_LABEL] + styles)
+        if prev in styles:
+            self.style_combo.setCurrentText(prev)
+        if prev_b in styles:
+            self.blend_combo.setCurrentText(prev_b)
+        warn = f" ({len(self.engine.warnings)} folder problem(s): {self.engine.warnings[0]})" if self.engine.warnings else ""
+        self.say(self.engine.message + warn)
+        self.generate_btn.setEnabled(self.engine.can_generate and bool(styles))
+
+    def add_library_folder(self, folder: Path | None):
+        if folder is None or folder in self.engine.settings.library_paths:
+            return
+        self.engine.settings.library_paths.append(Path(folder))
+        self.save_settings(); self.start_training()
+
+    def remove_library_folder(self, folder: Path):
+        paths = self.engine.settings.library_paths
+        if folder in paths:
+            paths.remove(folder)
+        self.save_settings(); self.start_training()
+
+    def open_settings(self):
+        dlg = SettingsDialog(self)
+        dlg.exec()
+
+    # -- generating ----------------------------------------------------
+    def generate(self):
+        style = self.style_combo.currentText() or None
+        blend = self.blend_combo.currentText()
+        opts = self.engine.make_options(
+            style, None if blend in ("", NONE_LABEL) else blend, bars=2 if self.bars2.isChecked() else 1,
+            allow_fills=self.fills_cb.isChecked(), allow_toms=self.toms_cb.isChecked(),
+            allow_open_hats=self.hats_cb.isChecked())
+        try:
+            result = self.engine.generate(opts)
+        except NotTrained:
+            self.say("Still learning your drummers. Try again in a moment.")
+            return
+        bpm = self.bpm_spin.value()
+        self.current = (result.pattern, bpm)
+        self.pattern_label.setText(pattern_text(result.pattern))
+        for b in (self.keep_btn, self.save_btn):
+            b.setEnabled(True)
+        note = " ".join(result.notes)
+        if self.player.start(result.pattern, bpm):
+            self.say(("Playing. " + note).strip())
+        else:
+            self.say("No audio output found, but you can still save the beat as a .mid. " + note)
+        self._refresh_send_button()
+
+    # -- keep / save / send -------------------------------------------
+    def keep(self):
+        if self.current is None:
+            return
+        self._count += 1
+        style = self.style_combo.currentText()
+        self.favorites.add(self.current[0], self.current[1], f"{style} {self._count}", style)
+        self._reload_favorites()
+
+    def _reload_favorites(self):
+        self.favorites_list.clear()
+        for f in self.favorites.list():
+            it = QListWidgetItem(f"{f.label} · {f.bpm} BPM"); it.setData(Qt.UserRole, f.id)
+            self.favorites_list.addItem(it)
+
+    def remove_favorite(self):
+        it = self.favorites_list.currentItem()
+        if it:
+            self.favorites.remove(it.data(Qt.UserRole)); self._reload_favorites()
+
+    def play_favorite(self, item):
+        fav = next((f for f in self.favorites.list() if f.id == item.data(Qt.UserRole)), None)
+        if fav:
+            self.current = (fav.pattern, fav.bpm)
+            self.pattern_label.setText(pattern_text(fav.pattern))
+            self.player.start(fav.pattern, fav.bpm)
+
+    def ask_save_path(self) -> Path | None:
+        p, _ = QFileDialog.getSaveFileName(self, "Save beat", "groovee-beat.mid", "MIDI (*.mid)")
+        return Path(p) if p else None
+
+    def save_midi(self):
+        if self.current is None:
+            return
+        path = self.ask_save_path()
+        if path:
+            pattern_to_midi(*self.current[:1], self.current[1], path)
+            self.say(f"Saved {path.name}.")
+
+    def send_to_ableton(self):
+        if self.current is None or self.midi_sender is None:
+            return
+        if self.midi_sender.open() and self.midi_sender.send_loop(*self.current) is not False:
+            self.say("Sending to Ableton. Arm a drum track listening to the “Groovee” MIDI input.")
+        else:
+            self.say("Couldn't open a MIDI port for Ableton.")
+
+    def closeEvent(self, e):
+        self.player.stop()
+        if self.midi_sender:
+            self.midi_sender.stop()
+        super().closeEvent(e)

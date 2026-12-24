@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ..drums.extract import extract_bars
 from ..drums.fills import core_flags
+from ..drums.groove import is_driving
 from ..library.scanner import Song
 from ..settings import Settings, genre_for
 from .tokens import Pattern, Vocab
@@ -40,7 +41,8 @@ def _runs(bars, flags):
 
 def song_windows(bars) -> list[Pattern]:
     out: list[Pattern] = []
-    for run in _runs(bars, core_flags(bars)):
+    flags = [c and is_driving(b) for b, c in zip(bars, core_flags(bars))]
+    for run in _runs(bars, flags):
         out.extend((b,) for b in run)
         out.extend((run[i], run[i + 1]) for i in range(len(run) - 1))
     return out

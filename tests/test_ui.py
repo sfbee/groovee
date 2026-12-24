@@ -1,0 +1,121 @@
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from groovee.app.main_window import MainWindow, pattern_text
+from groovee.engine import Engine
+from groovee.favorites import Favorites
+from groovee.model.generate import GenerationResult
+from groovee.settings import Settings
+from conftest import make_midi
+
+K, S, H = 36, 38, 42
+GROOVE = [(0, K), (0, H), (2, H), (4, S), (4, H), (6, H), (8, K), (8, H), (10, H), (12, S), (12, H), (14, H)]
+FAST = dict(device="cpu", max_epochs=2, d_model=32, n_layers=2, n_heads=2)
+
+
+class FakePlayer:
+    def __init__(self, ok=True):
+        self.ok, self.calls = ok, []
+
+    def start(self, pattern, bpm):
+        self.calls.append((pattern, bpm)); return self.ok
+
+    def stop(self):
+        self.calls.append("stop")
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROOVEE_HOME", str(tmp_path / "home"))
+
+
+def library(tmp_path):
+    d = tmp_path / "lib" / "A"; d.mkdir(parents=True)
+    for i in range(3):
+        make_midi(d / f"s{i}.mid", [GROOVE] * 4)
+    return tmp_path / "lib"
+
+
+def ready_window(qtbot, tmp_path, player=None, settings=None):
+    s = settings or Settings(library_paths=[library(tmp_path)])
+    eng = Engine(s, train_kwargs=FAST)
+    w = MainWindow(eng, player or FakePlayer(), Favorites())
+    qtbot.addWidget(w)
+    w.start()
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    return w, eng
+
+
+def test_generate_button_disabled_while_training_with_message(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    w.start()
+    assert not w.generate_btn.isEnabled() and "learning" in w.status_label.text().lower()
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    assert w.style_combo.count() >= 1
+
+
+def test_click_generate_starts_player_with_pattern(qtbot, tmp_path):
+    player = FakePlayer()
+    w, eng = ready_window(qtbot, tmp_path, player)
+    w.generate_btn.click()
+    pattern, bpm = player.calls[-1]
+    assert len(pattern) == 1 and len(pattern[0]) == 16 and bpm == w.bpm_spin.value()
+
+
+def test_unchecked_boxes_pass_false_options_to_engine(qtbot, tmp_path, monkeypatch):
+    w, eng = ready_window(qtbot, tmp_path)
+    seen = []
+    real = eng.generate
+    monkeypatch.setattr(eng, "generate", lambda o: seen.append(o) or real(o))
+    w.fills_cb.setChecked(False); w.toms_cb.setChecked(False)
+    w.generate_btn.click()
+    assert seen[0].allow_fills is False and seen[0].allow_toms is False
+    w.toms_cb.setChecked(True); w.generate_btn.click()
+    assert seen[-1].allow_toms is True
+
+
+def test_no_audio_device_shows_message_and_enables_save(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path, FakePlayer(ok=False))
+    w.generate_btn.click()
+    assert "audio" in w.status_label.text().lower()
+    assert w.save_btn.isEnabled()
+
+
+def test_save_disabled_before_first_generate(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    assert not w.save_btn.isEnabled() and not w.keep_btn.isEnabled()
+
+
+def test_first_run_prompts_for_folder_when_no_library(qtbot, tmp_path, monkeypatch):
+    eng = Engine(Settings(), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    asked = []
+    monkeypatch.setattr(w, "choose_folder", lambda: asked.append(1) or None)
+    w.start()
+    assert asked and "folder" in w.status_label.text().lower()
+    assert not w.generate_btn.isEnabled()
+
+
+def test_add_and_remove_library_folder_persists(qtbot, tmp_path):
+    from groovee import settings as st
+    w, eng = ready_window(qtbot, tmp_path)
+    extra = tmp_path / "extra"; extra.mkdir()
+    w.add_library_folder(extra)
+    assert extra in st.load().library_paths
+    w.remove_library_folder(extra)
+    assert extra not in st.load().library_paths
+
+
+def test_keep_adds_favorite(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    w.generate_btn.click(); w.keep_btn.click()
+    assert len(Favorites().list()) == 1 and w.favorites_list.count() == 1
+
+
+def test_pattern_text_shows_each_piece():
+    p = (tuple([1] + [0] * 15),)
+    txt = pattern_text(p)
+    assert "kick" in txt and txt.count("\n") >= 6

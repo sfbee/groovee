@@ -145,3 +145,22 @@ def test_untrained_without_baseline_raises(world):
 def test_untrained_with_baseline_uses_markov(world):
     _, mk, ts = world
     assert G.generate(None, mk, opts(), ts).source == "markov"
+
+
+def test_generated_bars_are_driving_with_timekeeping(world):
+    from groovee.drums.groove import is_driving
+    tm, mk, ts = world
+    for seed in range(30):
+        p = G.generate(tm, mk, opts(seed=seed, bars=2), ts).pattern
+        assert all(is_driving(b) for b in p)
+
+
+def test_make_novel_keeps_pattern_driving_even_with_minimal_hats():
+    from groovee.drums.groove import is_driving
+    import random
+    b = list(groove(4)); b[0] &= ~H; b[4] &= ~H; b[8] &= ~H; b[12] &= ~H
+    for i in (0, 2, 6, 10): b[i] |= H
+    base = (tuple(b),)  # exactly 4 hat hits, three on off-backbone steps: toggling them off breaks timekeeping
+    for seed in range(100):
+        out = G._make_novel(base, {base}, random.Random(seed), 0)
+        assert out != base and all(is_driving(b) for b in out)

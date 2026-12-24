@@ -36,3 +36,16 @@ def test_extract_no_channel10_returns_empty(tmp_path):
 def test_simultaneous_hits_or_into_one_mask(midi_factory):
     p = midi_factory("c.mid", [[(0, K), (0, H), (0, 49)]])
     assert extract_bars(p)[0][0] == (1 | 4 | 16)
+
+
+def test_file_whose_main_hat_is_note_46_maps_it_to_closed_hat(midi_factory):
+    # Songsterr often exports the timekeeping hi-hat as GM 46; treat it as the closed-hat bit.
+    p = midi_factory("d.mid", [[(i, 46) for i in range(0, 16, 2)] + [(0, 36), (4, 38)]])
+    b = extract_bars(p)[0]
+    assert b[2] & 4 and not any(m & 8 for m in b)
+
+
+def test_open_hat_accents_survive_when_closed_hat_is_main(midi_factory):
+    p = midi_factory("e.mid", [[(i, 42) for i in range(0, 16, 2)] + [(15, 46)]])
+    b = extract_bars(p)[0]
+    assert b[15] & 8 and b[2] & 4
