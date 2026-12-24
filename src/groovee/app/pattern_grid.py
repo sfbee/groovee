@@ -18,12 +18,16 @@ class PatternGrid(QWidget):
     """Piano-roll style view of a Pattern. Click a cell to toggle that drum hit."""
 
     changed = Signal(object)
+    history_changed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pattern: Pattern | None = None
         self._drag = None  # (on/off being painted, last piece bit, last cell index)
         self._dirty = False
+        self._before: Pattern | None = None  # pattern as it was when the current drag began
+        self._undo: list[Pattern] = []
+        self._redo: list[Pattern] = []
         self.setMinimumHeight(ROW_H * len(PIECES) + 8)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
@@ -32,8 +36,34 @@ class PatternGrid(QWidget):
         return QSize(600, ROW_H * len(PIECES) + 8)
 
     def set_pattern(self, pattern: Pattern | None):
+        """Show a new beat (generated or from favorites); edits to the previous one can't be undone."""
+        self.pattern = pattern
+        self._undo.clear(); self._redo.clear()
+        self.update()
+        self.history_changed.emit()
+
+    # -- undo / redo ----------------------------------------------------
+    def can_undo(self) -> bool:
+        return bool(self._undo)
+
+    def can_redo(self) -> bool:
+        return bool(self._redo)
+
+    def undo(self):
+        if self._undo:
+            self._redo.append(self.pattern)
+            self._restore(self._undo.pop())
+
+    def redo(self):
+        if self._redo:
+            self._undo.append(self.pattern)
+            self._restore(self._redo.pop())
+
+    def _restore(self, pattern: Pattern):
         self.pattern = pattern
         self.update()
+        self.history_changed.emit()
+        self.changed.emit(self.pattern)
 
     # -- geometry (shared by painting and hit-testing) ------------------
     def _cell_w(self) -> float:
@@ -91,6 +121,7 @@ class PatternGrid(QWidget):
         value = not self.pattern[bar][step] & (1 << bit)
         self._drag = (value, bit, bar * 16 + step)
         self._dirty = False
+        self._before = self.pattern
         self._set(bit, bar * 16 + step, value)
 
     def mouseMoveEvent(self, e):
@@ -110,6 +141,8 @@ class PatternGrid(QWidget):
         self._drag = None
         if self._dirty:
             self._dirty = False
+            self._undo.append(self._before); self._redo.clear()  # the whole drag is one undo step
+            self.history_changed.emit()
             self.changed.emit(self.pattern)
 
     # -- painting -------------------------------------------------------

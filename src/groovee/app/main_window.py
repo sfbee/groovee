@@ -1,9 +1,9 @@
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, Qt, QTimer, QUrl
-from PySide6.QtGui import QDrag
+from PySide6.QtGui import QDrag, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QGridLayout,
+    QApplication, QGridLayout,
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QComboBox,
@@ -260,6 +260,14 @@ class MainWindow(QMainWindow):
 
         self.pattern_grid = PatternGrid(); self.pattern_grid.changed.connect(self._pattern_edited)
         lay.addWidget(self.pattern_grid)
+        hist = QHBoxLayout()
+        self.undo_btn = QPushButton("↶ Undo"); self.redo_btn = QPushButton("↷ Redo")
+        self.undo_btn.clicked.connect(self.pattern_grid.undo); self.redo_btn.clicked.connect(self.pattern_grid.redo)
+        self.pattern_grid.history_changed.connect(self._refresh_history)
+        hist.addStretch(); hist.addWidget(self.undo_btn); hist.addWidget(self.redo_btn); lay.addLayout(hist)
+        QShortcut(QKeySequence.Undo, self, activated=lambda: self._undo_key(False))
+        QShortcut(QKeySequence.Redo, self, activated=lambda: self._undo_key(True))
+        self._refresh_history()
 
         act = QHBoxLayout()
         self.keep_btn = QPushButton("♥ Keep"); self.save_btn = QPushButton("Save .mid…")
@@ -504,6 +512,18 @@ class MainWindow(QMainWindow):
         if self.midi_sender is not None and self.midi_sender.active:
             self.midi_sender.send_loop(result.pattern, bpm)
         self._refresh_send_button()
+
+    def _undo_key(self, redo: bool):
+        """⌘Z undoes typing while the Describe box has focus, otherwise it undoes a pattern edit."""
+        focus = QApplication.focusWidget()
+        if isinstance(focus, QLineEdit):
+            (focus.redo if redo else focus.undo)()
+        else:
+            (self.pattern_grid.redo if redo else self.pattern_grid.undo)()
+
+    def _refresh_history(self):
+        self.undo_btn.setEnabled(self.pattern_grid.can_undo())
+        self.redo_btn.setEnabled(self.pattern_grid.can_redo())
 
     def _pattern_edited(self, pattern):
         if self.current is None:

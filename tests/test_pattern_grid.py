@@ -104,3 +104,59 @@ def test_drag_continues_into_the_next_bar(qtbot):
     g = grid(qtbot)
     drag(qtbot, g, g.cell_rect(2, 0, 14).center(), g.cell_rect(2, 1, 2).center())
     assert g.pattern[0][15] & 4 and g.pattern[1][0] & 4 and g.pattern[1][2] & 4
+
+
+def click(g, bit, bar, step):
+    qtbot_click = QTest.mouseClick
+    qtbot_click(g, Qt.LeftButton, Qt.NoModifier, g.cell_rect(bit, bar, step).center())
+
+
+def test_undo_and_redo_step_through_edits_and_emit_changed(qtbot):
+    g = grid(qtbot)
+    click(g, 2, 0, 1); click(g, 2, 0, 2)
+    emitted = []
+    g.changed.connect(emitted.append)
+    g.undo()
+    assert g.pattern[0][1] & 4 and not g.pattern[0][2] & 4
+    g.undo()
+    assert g.pattern == P
+    g.redo()
+    assert g.pattern[0][1] & 4 and not g.pattern[0][2] & 4
+    assert len(emitted) == 3 and emitted[-1] == g.pattern
+
+
+def test_a_whole_drag_is_one_undo_step(qtbot):
+    g = grid(qtbot)
+    drag(qtbot, g, g.cell_rect(2, 0, 1).center(), g.cell_rect(2, 0, 7).center())
+    g.undo()
+    assert g.pattern == P
+
+
+def test_new_edit_after_undo_clears_redo(qtbot):
+    g = grid(qtbot)
+    click(g, 2, 0, 1)
+    g.undo()
+    assert g.can_redo()
+    click(g, 2, 0, 5)
+    assert not g.can_redo()
+
+
+def test_undo_with_nothing_to_undo_is_harmless(qtbot):
+    g = grid(qtbot)
+    with qtbot.assertNotEmitted(g.changed):
+        g.undo(); g.redo()
+    assert g.pattern == P and not g.can_undo() and not g.can_redo()
+
+
+def test_set_pattern_starts_a_fresh_history(qtbot):
+    g = grid(qtbot)
+    click(g, 2, 0, 1)
+    g.set_pattern(P)
+    assert not g.can_undo() and not g.can_redo()
+
+
+def test_history_changed_signal_tracks_availability(qtbot):
+    g = grid(qtbot)
+    with qtbot.waitSignal(g.history_changed):
+        click(g, 2, 0, 1)
+    assert g.can_undo()

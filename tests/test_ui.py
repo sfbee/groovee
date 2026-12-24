@@ -481,3 +481,31 @@ def test_edited_beat_is_what_keep_saves(qtbot, tmp_path):
     edited = w.current[0]
     w.keep()
     assert w.favorites.list()[-1].pattern == edited
+
+
+def test_undo_redo_buttons_follow_the_grid_and_replay(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player=player)
+    w.generate()
+    original = w.current[0]
+    assert not w.undo_btn.isEnabled() and not w.redo_btn.isEnabled()
+    qtbot.mouseClick(w.pattern_grid, Qt.LeftButton, pos=w.pattern_grid.cell_rect(4, 0, 7).center())
+    assert w.undo_btn.isEnabled() and not w.redo_btn.isEnabled()
+    player.calls.clear()
+    w.undo_btn.click()
+    assert w.current[0] == original and player.calls[-1][0] == original
+    assert w.redo_btn.isEnabled() and not w.undo_btn.isEnabled()
+    w.redo_btn.click()
+    assert w.current[0] != original
+
+
+def test_undo_shortcut_undoes_typing_in_describe_box_not_the_pattern(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    w.generate()
+    qtbot.mouseClick(w.pattern_grid, Qt.LeftButton, pos=w.pattern_grid.cell_rect(4, 0, 7).center())
+    edited = w.current[0]
+    w.show(); w.describe_edit.setFocus(); qtbot.waitUntil(w.describe_edit.hasFocus)
+    w.describe_edit.setText("hello"); w._undo_key(False)
+    assert w.current[0] == edited
+    w.pattern_grid.setFocus(); w._undo_key(False)
+    assert w.current[0] != edited
