@@ -53,3 +53,19 @@ def test_isolated_ghost_snare_is_still_driving():
     b = list(bar())
     b[15] |= S
     assert is_driving(tuple(b))
+
+
+def test_driving_ignores_requirements_for_disabled_pieces():
+    HAT, RIDE = 4, 32
+    no_kick = bar(kick=())
+    assert not is_driving(no_kick) and is_driving(no_kick, disabled=K)
+    no_snare = bar(snare=())
+    assert not is_driving(no_snare) and is_driving(no_snare, disabled=S)
+    no_time = bar(hat=())
+    assert not is_driving(no_time) and is_driving(no_time, disabled=HAT | HO | RIDE)
+
+
+def test_add_timekeeping_uses_ride_when_hats_disabled():
+    fixed = add_timekeeping(bar(hat=()), disabled=4 | 8)
+    assert sum(1 for m in fixed if m & 32) >= 4 and not any(m & 4 for m in fixed)
+    assert add_timekeeping(bar(hat=()), disabled=4 | 8 | 32) == bar(hat=())

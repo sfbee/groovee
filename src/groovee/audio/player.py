@@ -1,6 +1,4 @@
 import threading
-import wave
-from functools import lru_cache
 
 import numpy as np
 
@@ -11,30 +9,26 @@ except Exception:  # PortAudio missing
 
 from ..data.tokens import Pattern
 from ..drums.vocab import PIECES, STEPS_PER_BAR
-from ..paths import resource
+from ..kit import Kit, default_kit
+from .synth import render_piece
 
 SR = 44100
 _GAIN = {"kick": 1.0, "snare": 0.9, "hat_closed": 0.5, "hat_open": 0.5, "crash": 0.6, "ride": 0.5, "tom": 0.9}
 
 
-@lru_cache(maxsize=None)
-def _sample(name: str) -> np.ndarray:
-    with wave.open(str(resource("samples") / f"{name}.wav"), "rb") as w:
-        raw = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
-    return (raw / 32768.0).astype(np.float32)
-
-
-def render(pattern: Pattern, bpm: int, sample_rate: int = SR) -> np.ndarray:
+def render(pattern: Pattern, bpm: int, sample_rate: int = SR, kit: Kit | None = None) -> np.ndarray:
     """One loop of the pattern as mono float32. Tails wrap around so the loop is seamless."""
     n_steps = len(pattern) * STEPS_PER_BAR
     step = 60.0 / bpm / 4.0 * sample_rate
     total = int(round(n_steps * step))
+    kit = kit or default_kit()
     out = np.zeros(total, dtype=np.float32)
     for i, mask in enumerate(m for bar in pattern for m in bar):
         start = int(round(i * step))
         for bit, name in enumerate(PIECES):
             if mask & (1 << bit):
-                s = _sample(name) * _GAIN[name]
+                k = kit[name]
+                s = render_piece(name, k.pitch, k.attack_ms, k.decay) * _GAIN[name]
                 idx = (start + np.arange(len(s))) % total
                 np.add.at(out, idx, s)
     return np.clip(out, -1.0, 1.0)
@@ -48,6 +42,7 @@ class Player:
         self._pos = 0
         self._stream = None
         self.bpm = 120
+        self.kit: Kit = default_kit()
 
     @staticmethod
     def available() -> bool:
@@ -70,12 +65,15 @@ class Player:
                 self._pos += n
                 filled += n
 
+    def set_kit(self, kit: Kit) -> None:
+        self.kit = kit
+
     def start(self, pattern: Pattern, bpm: int) -> bool:
         if sd is None:
             return False
         self.bpm = bpm
         with self._lock:
-            self._buf = render(pattern, bpm)
+            self._buf = render(pattern, bpm, kit=self.kit)
             self._pending = None
             self._pos = 0
         if self._stream is not None:
@@ -91,7 +89,7 @@ class Player:
     def set_pattern(self, pattern: Pattern, bpm: int | None = None) -> None:
         """Swap to a new pattern at the next loop boundary."""
         with self._lock:
-            self._pending = render(pattern, bpm or self.bpm)
+            self._pending = render(pattern, bpm or self.bpm, kit=self.kit)
 
     def stop(self) -> None:
         stream, self._stream = self._stream, None

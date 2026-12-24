@@ -25,6 +25,9 @@ class FakePlayer:
     def stop(self):
         self.calls.append("stop")
 
+    def set_kit(self, kit):
+        self.kit = kit
+
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
@@ -314,3 +317,66 @@ def test_bpm_change_does_not_touch_ableton_when_mcp_disabled(qtbot, tmp_path):
     w.bpm_spin.setValue(133)
     qtbot.wait(700)
     assert calls == []
+
+
+def kit_dialog(w):
+    from groovee.app.main_window import KitDialog
+    d = KitDialog(w)
+    return d
+
+
+def test_kit_dialog_has_a_row_for_every_piece(qtbot, tmp_path):
+    from groovee.drums.vocab import PIECES
+    w, _ = ready_window(qtbot, tmp_path)
+    d = kit_dialog(w); qtbot.addWidget(d)
+    assert list(d.rows) == list(PIECES)
+    assert all(r.enabled.isChecked() and r.pitch.value() == 0 and r.attack.value() == 0 and r.length.value() == 100
+               for r in d.rows.values())
+
+
+def test_unticking_a_piece_saves_and_removes_it_from_beats(qtbot, tmp_path):
+    from groovee import settings as st
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player)
+    d = kit_dialog(w); qtbot.addWidget(d)
+    d.rows["crash"].enabled.setChecked(False); d.rows["hat_open"].enabled.setChecked(False)
+    assert st.load().kit["crash"]["enabled"] is False
+    for _ in range(15):
+        w.generate_btn.click()
+        assert all(not (m & ((1 << 4) | (1 << 3))) for b in player.calls[-1][0] for m in b)
+
+
+def test_sound_controls_reach_player_and_restart_current_beat(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player)
+    w.generate_btn.click(); n = len(player.calls)
+    d = kit_dialog(w); qtbot.addWidget(d)
+    d.rows["kick"].pitch.setValue(-7); d.rows["snare"].attack.setValue(12); d.rows["snare"].length.setValue(150)
+    assert player.kit["kick"].pitch == -7 and player.kit["snare"].attack_ms == 12 and player.kit["snare"].decay == 1.5
+    assert len(player.calls) > n and player.calls[-1] != "stop"  # loop restarted so the change is audible
+
+
+def test_sound_controls_do_not_start_audio_when_groovee_sound_is_off(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player)
+    w.generate_btn.click(); w.sound_cb.setChecked(False); n = len(player.calls)
+    d = kit_dialog(w); qtbot.addWidget(d)
+    d.rows["kick"].pitch.setValue(5)
+    assert len(player.calls) == n
+
+
+def test_kit_reset_restores_defaults(qtbot, tmp_path):
+    from groovee import settings as st
+    w, _ = ready_window(qtbot, tmp_path)
+    d = kit_dialog(w); qtbot.addWidget(d)
+    d.rows["kick"].pitch.setValue(4); d.rows["tom"].enabled.setChecked(False)
+    d.reset_btn.click()
+    assert d.rows["kick"].pitch.value() == 0 and d.rows["tom"].enabled.isChecked()
+    assert st.load().kit["kick"]["pitch"] == 0
+
+
+def test_saved_kit_is_applied_to_player_on_launch(qtbot, tmp_path):
+    player = FakePlayer()
+    s = Settings(library_paths=[library(tmp_path)], kit={"kick": {"pitch": 3}})
+    w = MainWindow(Engine(s, train_kwargs=FAST), player, Favorites()); qtbot.addWidget(w)
+    assert player.kit["kick"].pitch == 3

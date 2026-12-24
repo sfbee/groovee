@@ -25,6 +25,7 @@ class Settings:
     enable_ableton_mcp: bool = False
     play_sound: bool = True
     auto_tempo: bool = True
+    kit: dict = field(default_factory=dict)
 
 
 def _file() -> Path:

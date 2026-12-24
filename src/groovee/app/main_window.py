@@ -3,6 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import QMimeData, Qt, QTimer, QUrl
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
+    QGridLayout,
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QComboBox,
@@ -13,6 +14,7 @@ from ..data.tokens import Pattern
 from ..drums.vocab import PIECES
 from ..ableton.mcp_push import push_pattern, set_live_tempo
 from ..engine import Engine
+from ..kit import default_kit, kit_from_dict, kit_to_dict
 from ..export.midi_out import pattern_to_midi
 from ..favorites import Favorites
 from ..model.generate import NotTrained
@@ -68,6 +70,63 @@ class FavoritesList(QListWidget):
         mime = QMimeData()
         mime.setUrls([QUrl.fromLocalFile(str(self.favorites.midi_path(i.data(Qt.UserRole)))) for i in items])
         return mime
+
+
+PIECE_LABELS = {"kick": "Kick", "snare": "Snare", "hat_closed": "Hi-hat (closed)", "hat_open": "Hi-hat (open)",
+                "crash": "Crash", "ride": "Ride", "tom": "Toms"}
+
+
+class KitRow:
+    def __init__(self):
+        self.enabled = QCheckBox(); self.enabled.setChecked(True)
+        self.pitch = QSpinBox(); self.pitch.setRange(-12, 12); self.pitch.setSuffix(" st")
+        self.attack = QSpinBox(); self.attack.setRange(0, 50); self.attack.setSuffix(" ms")
+        self.length = QSpinBox(); self.length.setRange(25, 300); self.length.setSuffix(" %"); self.length.setValue(100)
+
+
+class KitDialog(QDialog):
+    """Choose which drums are used, and shape Groovee's built-in drum sounds."""
+
+    def __init__(self, window: "MainWindow"):
+        super().__init__(window)
+        self.w = window
+        self.setWindowTitle("Kit")
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Tick the drums you want in the beats. Pitch, attack and length shape "
+                             "Groovee's own sound only; plugins in Ableton use their own."))
+        grid = QGridLayout(); lay.addLayout(grid)
+        for c, head in enumerate(("Use", "Drum", "Pitch", "Attack", "Length")):
+            grid.addWidget(QLabel(f"<b>{head}</b>"), 0, c)
+        self.rows: dict[str, KitRow] = {}
+        kit = kit_from_dict(window.engine.settings.kit)
+        for r, (name, label) in enumerate(PIECE_LABELS.items(), start=1):
+            row = KitRow(); self.rows[name] = row
+            self._load(row, kit[name])
+            for c, wdg in enumerate((row.enabled, QLabel(label), row.pitch, row.attack, row.length)):
+                grid.addWidget(wdg, r, c)
+            for sig in (row.enabled.toggled, row.pitch.valueChanged, row.attack.valueChanged, row.length.valueChanged):
+                sig.connect(self._changed)
+        self.reset_btn = QPushButton("Reset kit"); self.reset_btn.clicked.connect(self.reset)
+        lay.addWidget(self.reset_btn)
+
+    @staticmethod
+    def _load(row: KitRow, p):
+        row.enabled.setChecked(p.enabled); row.pitch.setValue(p.pitch)
+        row.attack.setValue(p.attack_ms); row.length.setValue(round(p.decay * 100))
+
+    def _changed(self, *_):
+        self.w.engine.settings.kit = {
+            n: {"enabled": r.enabled.isChecked(), "pitch": r.pitch.value(),
+                "attack_ms": r.attack.value(), "decay": r.length.value() / 100}
+            for n, r in self.rows.items()}
+        self.w.save_settings(); self.w.apply_kit()
+
+    def reset(self):
+        for r in self.rows.values():
+            r.enabled.blockSignals(True)
+            self._load(r, default_kit()["kick"])
+            r.enabled.blockSignals(False)
+        self._changed()
 
 
 class SettingsDialog(QDialog):
@@ -167,7 +226,8 @@ class MainWindow(QMainWindow):
         self.fills_cb.setChecked(s.allow_fills); self.toms_cb.setChecked(s.allow_toms); self.hats_cb.setChecked(s.allow_open_hats)
         for cb in (self.fills_cb, self.toms_cb, self.hats_cb):
             cb_row.addWidget(cb)
-        cb_row.addStretch(); lay.addLayout(cb_row)
+        self.kit_btn = QPushButton("🥁 Kit…"); self.kit_btn.clicked.connect(self.open_kit)
+        cb_row.addStretch(); cb_row.addWidget(self.kit_btn); lay.addLayout(cb_row)
 
         self.sound_cb = QCheckBox("Play sound in Groovee (untick to hear only Ableton)")
         self.sound_cb.setChecked(s.play_sound)
@@ -210,6 +270,7 @@ class MainWindow(QMainWindow):
         self.style_combo.currentTextChanged.connect(self._style_changed)
         self._reload_favorites()
         self._refresh_send_button()
+        self.apply_kit(restart=False)
 
     # -- plumbing ------------------------------------------------------
     def say(self, text: str):
@@ -337,6 +398,14 @@ class MainWindow(QMainWindow):
     def set_mcp_enabled(self, on: bool):
         self.engine.settings.enable_ableton_mcp = on
         self.save_settings(); self._refresh_send_button()
+
+    def apply_kit(self, restart: bool = True):
+        self.player.set_kit(kit_from_dict(self.engine.settings.kit))
+        if restart and self.current is not None and self.sound_cb.isChecked():
+            self.player.start(*self.current)  # replay so the change is audible straight away
+
+    def open_kit(self):
+        KitDialog(self).exec()
 
     def open_settings(self):
         dlg = SettingsDialog(self)

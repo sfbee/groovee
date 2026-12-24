@@ -5,6 +5,7 @@ from typing import Callable
 
 from .data.dataset import build_dataset
 from .drums.tempo import extract_tempo
+from .kit import disabled_mask, kit_from_dict
 from .data.tokens import Pattern, Vocab
 from .library.scanner import ScanResult, Song, scan
 from .model import train as train_mod
@@ -135,7 +136,8 @@ class Engine:
         b_artist, b_genre = split(blend) if blend else (None, None)
         base = dict(artist=artist, genre=genre, blend_artist=b_artist, blend_genre=b_genre,
                     bars=self.settings.bars, allow_fills=self.settings.allow_fills,
-                    allow_toms=self.settings.allow_toms, allow_open_hats=self.settings.allow_open_hats)
+                    allow_toms=self.settings.allow_toms, allow_open_hats=self.settings.allow_open_hats,
+                    disabled_bits=disabled_mask(kit_from_dict(self.settings.kit)))
         base.update(overrides)
         return GenerationOptions(**base)
 

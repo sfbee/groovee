@@ -30,6 +30,7 @@ class GenerationOptions:
     allow_open_hats: bool = True
     temperature: float = 0.9
     seed: int | None = None
+    disabled_bits: int = 0  # kit pieces the user switched off
 
 
 @dataclass
@@ -41,7 +42,7 @@ class GenerationResult:
 
 def _forbidden(opts: GenerationOptions) -> int:
     # Tom hits come only from the explicit tom-roll option, never from the sampler.
-    return TOM_BIT | (0 if opts.allow_open_hats else OPEN_HAT_BIT)
+    return TOM_BIT | (0 if opts.allow_open_hats else OPEN_HAT_BIT) | opts.disabled_bits
 
 
 def _sample_transformer(tm: TrainedModel, opts: GenerationOptions, gen: torch.Generator) -> Pattern:
@@ -66,21 +67,25 @@ def _sample_transformer(tm: TrainedModel, opts: GenerationOptions, gen: torch.Ge
     return decode(ids[0].tolist())
 
 
-def _passes(p: Pattern, training: set[Pattern]) -> bool:
-    return all(is_driving(bar) for bar in p) and p not in training
+def _strip(p: Pattern, disabled: int) -> Pattern:
+    return tuple(tuple(m & ~disabled for m in b) for b in p) if disabled else p
 
 
-def _repair(p: Pattern) -> Pattern:
+def _passes(p: Pattern, training: set[Pattern], disabled: int = 0) -> bool:
+    return all(is_driving(bar, disabled) for bar in p) and p not in training
+
+
+def _repair(p: Pattern, disabled: int = 0) -> Pattern:
     bars = [list(b) for b in p]
     for b in bars:
-        b[0] |= KICK_BIT
-        b[4] |= SNARE_BIT
-        b[12] |= SNARE_BIT
+        b[0] |= KICK_BIT & ~disabled
+        b[4] |= SNARE_BIT & ~disabled
+        b[12] |= SNARE_BIT & ~disabled
         for i in range(STEPS_PER_BAR):  # break up snare rolls: drop off-backbone snares touching another snare
             near = (i > 0 and b[i - 1] & SNARE_BIT) or (i < STEPS_PER_BAR - 1 and b[i + 1] & SNARE_BIT)
             if i not in (4, 12) and b[i] & SNARE_BIT and near:
                 b[i] &= ~SNARE_BIT
-    return tuple(add_timekeeping(tuple(b)) for b in bars)
+    return _strip(tuple(add_timekeeping(tuple(b), disabled) for b in bars), disabled)
 
 
 def _make_novel(p: Pattern, training: set[Pattern], rng: random.Random, forbid: int) -> Pattern:
@@ -92,15 +97,18 @@ def _make_novel(p: Pattern, training: set[Pattern], rng: random.Random, forbid: 
             bi, s = rng.choice(spots)
             bars[bi][s] ^= rng.choice((KICK_BIT, 1 << 2))
         cand = tuple(tuple(m & ~forbid for m in b) for b in bars)
-        if cand not in training and all(is_driving(b) for b in cand):
+        if cand not in training and all(is_driving(b, forbid) for b in cand):
             return cand
     return p
 
 
-def _apply_fill(p: Pattern, allow_toms: bool) -> Pattern:
+def _apply_fill(p: Pattern, allow_toms: bool, disabled: int = 0) -> Pattern:
+    use_toms = allow_toms and not disabled & TOM_BIT
+    if not use_toms and disabled & SNARE_BIT:
+        return p  # nothing left to fill with
     bars = [list(b) for b in p]
     for s in (13, 14, 15):
-        bars[-1][s] = TOM_BIT if allow_toms else SNARE_BIT
+        bars[-1][s] = TOM_BIT if use_toms else SNARE_BIT
     return tuple(tuple(b) for b in bars)
 
 
@@ -124,15 +132,16 @@ def generate(trained: TrainedModel | None, markov: MarkovModel | None,
         if use_transformer:
             cand = _sample_transformer(trained, opts, torch.Generator().manual_seed(base_seed + attempt))
         else:
-            cand = markov.sample(opts.artist, opts.bars, rng, allow_toms=False, allow_open_hats=opts.allow_open_hats)
+            cand = _strip(markov.sample(opts.artist, opts.bars, rng, allow_toms=False,
+                                        allow_open_hats=opts.allow_open_hats), opts.disabled_bits)
         pattern = cand
-        if _passes(cand, training_patterns):
+        if _passes(cand, training_patterns, opts.disabled_bits):
             break
     else:
-        pattern = _repair(pattern)
+        pattern = _repair(pattern, opts.disabled_bits)
         if pattern in training_patterns:
             pattern = _make_novel(pattern, training_patterns, rng, forbid)
             notes.append("Tweaked slightly so it isn't a copy of a song.")
     if opts.allow_fills or opts.allow_toms:
-        pattern = _apply_fill(pattern, opts.allow_toms)
+        pattern = _apply_fill(pattern, opts.allow_toms, opts.disabled_bits)
     return GenerationResult(pattern, "transformer" if use_transformer else "markov", notes)

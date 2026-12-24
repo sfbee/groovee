@@ -6,7 +6,6 @@ root = Path(SPECPATH).parent
 a = Analysis(
     [str(root / "packaging" / "groovee_entry.py")],
     pathex=[str(root / "src")],
-    datas=[(str(root / "resources"), "resources")],
     hiddenimports=["rtmidi", "sounddevice"],
     excludes=["tkinter", "matplotlib", "torchvision", "torchaudio", "PySide6.QtWebEngineCore",
               "PySide6.QtWebEngineWidgets", "PySide6.Qt3DCore", "PySide6.QtQuick", "PySide6.QtQml"],

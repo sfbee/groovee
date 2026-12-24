@@ -173,3 +173,20 @@ def test_up_to_four_bars(world):
         for seed in range(5):
             p = G.generate(tm, mk, opts(bars=bars, seed=seed), ts).pattern
             assert len(p) == bars and all(len(b) == 16 and is_driving(b) for b in p)
+
+
+def test_disabled_pieces_never_appear(world):
+    tm, mk, ts = world
+    for disabled in (K, S, H, K | S):
+        for seed in range(15):
+            r = G.generate(tm, mk, opts(seed=seed, bars=2, disabled_bits=disabled, allow_fills=True), ts)
+            assert all(not (m & disabled) for b in r.pattern for m in b)
+            assert len(r.pattern) == 2
+
+
+def test_hats_disabled_still_keeps_time_with_ride(world):
+    from groovee.drums.groove import is_driving
+    tm, mk, ts = world
+    for seed in range(15):
+        p = G.generate(tm, mk, opts(seed=seed, disabled_bits=H | 8), ts).pattern
+        assert all(is_driving(b, disabled=H | 8) for b in p) and any(m & 32 for m in p[0])

@@ -41,3 +41,9 @@ def test_player_without_device_returns_false(monkeypatch):
     monkeypatch.setattr(P.sd, "OutputStream", boom)
     pl = P.Player()
     assert pl.start(only_kick(), 120) is False
+
+
+def test_render_uses_kit_settings():
+    from groovee.kit import PieceKit, default_kit
+    k = default_kit(); k["kick"] = PieceKit(True, -12, 0, 1.0)
+    assert not np.array_equal(P.render(only_kick(), 120), P.render(only_kick(), 120, kit=k))

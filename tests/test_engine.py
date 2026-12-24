@@ -138,3 +138,10 @@ def test_suggested_bpm_for_artist_and_genre(tmp_path):
     assert eng.suggested_bpm("Fast") == 200 and eng.suggested_bpm("Slow") == 145
     assert eng.suggested_bpm("pop-punk") == 173  # median of the six song tempos (140 145 150 196 200 204)
     assert eng.suggested_bpm("Nobody") is None
+
+
+def test_make_options_carries_disabled_pieces_from_kit_settings(tmp_path):
+    eng = make_engine(tmp_path)
+    eng.settings.kit = {"crash": {"enabled": False}, "ride": {"enabled": False}}
+    eng.refresh_library(); eng.ensure_trained(lambda f: None)
+    assert eng.make_options("A").disabled_bits == (1 << 4) | (1 << 5)

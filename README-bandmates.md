@@ -13,6 +13,7 @@ Click a button, hear a new drum beat in the style of your favourite punk band, t
 - **GENERATE** plays a new beat right away and keeps looping it. Press it again for another.
 - Like one? **Keep** it, or **Save .mid** to use it in any music program.
 - Fills and tom rolls are off unless you tick the boxes.
+- **🥁 Kit…** lets you switch drums on or off (say, no crash or no hats) and change the pitch, attack and length of Groovee's own drum sounds. Those sound settings don't affect plugins in Ableton.
 
 ## Using it with Ableton Live
 - **Easiest:** drag the grey **"Drag current beat into Ableton"** box onto a MIDI track.
