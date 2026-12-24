@@ -34,3 +34,11 @@ def test_default_genre_table_applies(tmp_path, monkeypatch):
     assert settings.genre_for(s, "Dillinger Four") == "pop-punk"
     assert settings.genre_for(s, "Minor Threat") == "hardcore"
     assert settings.genre_for(s, "Nobody") == "unknown"
+
+
+def test_enable_ableton_mcp_defaults_off_and_persists(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROOVEE_HOME", str(tmp_path))
+    s = settings.load()
+    assert s.enable_ableton_mcp is False
+    s.enable_ableton_mcp = True; settings.save(s)
+    assert settings.load().enable_ableton_mcp is True

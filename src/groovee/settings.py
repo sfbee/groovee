@@ -22,6 +22,7 @@ class Settings:
     allow_fills: bool = False
     allow_toms: bool = False
     allow_open_hats: bool = True
+    enable_ableton_mcp: bool = False
 
 
 def _file() -> Path:

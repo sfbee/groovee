@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from .. import settings as settings_store
 from ..data.tokens import Pattern
 from ..drums.vocab import PIECES
+from ..ableton.mcp_push import push_pattern
 from ..engine import Engine
 from ..export.midi_out import pattern_to_midi
 from ..favorites import Favorites
@@ -88,6 +89,10 @@ class SettingsDialog(QDialog):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._genre_edited)
         lay.addWidget(self.table)
+        self.mcp_cb = QCheckBox("Advanced: show “Add as Ableton clip” (needs the AbletonMCP script in Live)")
+        self.mcp_cb.setChecked(window.engine.settings.enable_ableton_mcp)
+        self.mcp_cb.toggled.connect(window.set_mcp_enabled)
+        lay.addWidget(self.mcp_cb)
         retrain = QPushButton("Re-learn now"); retrain.clicked.connect(window.start_training)
         lay.addWidget(retrain)
         self.refresh()
@@ -113,9 +118,10 @@ class SettingsDialog(QDialog):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None):
+    def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None, mcp_push=push_pattern):
         super().__init__()
         self.engine, self.player, self.favorites, self.midi_sender = engine, player, favorites, midi_sender
+        self.mcp_push = mcp_push
         self.current: tuple[Pattern, int] | None = None
         self._worker = None
         self._count = 0
@@ -162,7 +168,8 @@ class MainWindow(QMainWindow):
         act = QHBoxLayout()
         self.keep_btn = QPushButton("♥ Keep"); self.save_btn = QPushButton("Save .mid…")
         self.send_btn = QPushButton("Send to Ableton")
-        for b in (self.keep_btn, self.save_btn, self.send_btn):
+        self.push_btn = QPushButton("Add as Ableton clip"); self.push_btn.clicked.connect(self.push_clip)
+        for b in (self.keep_btn, self.save_btn, self.send_btn, self.push_btn):
             b.setEnabled(False); act.addWidget(b)
         self.keep_btn.clicked.connect(self.keep); self.save_btn.clicked.connect(self.save_midi)
         self.send_btn.clicked.connect(self.send_to_ableton)
@@ -211,6 +218,8 @@ class MainWindow(QMainWindow):
         self.send_btn.setVisible(self.midi_sender is not None)
         self.send_btn.setEnabled(ok and self.current is not None)
         self.send_btn.setToolTip("" if ok else "MIDI isn't available on this Mac.")
+        self.push_btn.setVisible(self.engine.settings.enable_ableton_mcp)
+        self.push_btn.setEnabled(self.current is not None)
 
     # -- library / training -------------------------------------------
     def choose_folder(self) -> Path | None:
@@ -264,6 +273,10 @@ class MainWindow(QMainWindow):
         if folder in paths:
             paths.remove(folder)
         self.save_settings(); self.start_training()
+
+    def set_mcp_enabled(self, on: bool):
+        self.engine.settings.enable_ableton_mcp = on
+        self.save_settings(); self._refresh_send_button()
 
     def open_settings(self):
         dlg = SettingsDialog(self)
@@ -342,6 +355,11 @@ class MainWindow(QMainWindow):
             self.say("Sending to Ableton. Arm a drum track listening to the “Groovee” MIDI input.")
         else:
             self.say("Couldn't open a MIDI port for Ableton.")
+
+    def push_clip(self):
+        if self.current is None:
+            return
+        self.say(self.mcp_push(*self.current).message)
 
     def closeEvent(self, e):
         self.player.stop()

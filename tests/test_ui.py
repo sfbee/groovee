@@ -148,3 +148,31 @@ def test_send_to_ableton_opens_port_and_streams_current_beat_then_follows_new_be
 def test_send_button_hidden_without_sender(qtbot, tmp_path):
     w, _ = ready_window(qtbot, tmp_path)
     assert not w.send_btn.isVisibleTo(w)
+
+
+def test_push_button_hidden_unless_mcp_enabled(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    assert not w.push_btn.isVisibleTo(w)
+
+
+def test_push_button_sends_current_beat_when_enabled(qtbot, tmp_path):
+    from groovee.ableton.mcp_push import PushResult
+    s = Settings(library_paths=[library(tmp_path)], enable_ableton_mcp=True)
+    calls = []
+    eng = Engine(s, train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_push=lambda p, b: calls.append((p, b)) or PushResult(True, "Added a clip."))
+    qtbot.addWidget(w); w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    assert w.push_btn.isVisibleTo(w) and not w.push_btn.isEnabled()
+    w.generate_btn.click()
+    w.push_btn.click()
+    assert len(calls) == 1 and calls[0][1] == w.bpm_spin.value() and "clip" in w.status_label.text().lower()
+
+
+def test_push_failure_message_shown(qtbot, tmp_path):
+    from groovee.ableton.mcp_push import PushResult
+    s = Settings(library_paths=[library(tmp_path)], enable_ableton_mcp=True)
+    eng = Engine(s, train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_push=lambda p, b: PushResult(False, "Couldn't reach Ableton."))
+    qtbot.addWidget(w); w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    w.generate_btn.click(); w.push_btn.click()
+    assert "reach ableton" in w.status_label.text().lower()
