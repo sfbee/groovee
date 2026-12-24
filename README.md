@@ -2,22 +2,25 @@
 
 A one-click drum-beat generator for songwriting. Pick an artist or genre, press **Generate**, and hear a new 4/4 driving drum pattern in that style, then play guitar over it.
 
-Groovee learns from MIDI drum tabs in your own folders (for example Songsterr exports). A small PyTorch transformer, trained on your machine, writes the patterns. Nothing is uploaded, and no MIDI files are included with the app.
+Groovee learns from MIDI drum tabs sourced from directories you configure it to index. 
 
-macOS, Apple Silicon only. Built for bandmates who don't want to touch a terminal.
+It utilizes a PyTorch transformer, trained on your machine, to generate the patterns based on your midi tab libraries.
+
+No MIDI tabs are included with the app, and it will need to be trained based on your local libraries you configure it to index.
+
+Built for macOS, and intended for apple silicon only. 
 
 ## Features
 
-- **One click:** choose a style (an artist or a genre), press Generate, and the beat plays immediately.
-- **Driving by default:** straight 4/4 with kick on 1, snare on 2 and 4, and steady hats. No fills or rolls unless you tick **Allow fills** or **Allow tom rolls**.
+- **One click:** choose a style (an artist or a genre), press Generate, and the beat plays immediately. You can then edit the pattern in the app, or send it ableton (or other midi clients) as is. 
 - **1–4 bars**, with a suggested tempo for each style (the median tempo of that artist's songs).
-- **Blend** two styles, for example Dillinger Four with Weezer.
+- **Blend** two styles of genres, or artists. 
 - **Edit the beat:** click or drag on the pattern grid to add and remove hits, with undo and redo (⌘Z).
 - **Tom groove:** the toms carry the pulse instead of the hats.
 - **Kit controls:** switch drums on or off and set how hard each is hit.
 - **Describe** (optional): type a request in plain English and Claude picks the settings.
 - **Ableton:** a virtual MIDI port, MIDI clock sync, drag-and-drop `.mid`, or an optional clip push via AbletonMCP.
-- **Several library folders:** add as many as you like.
+- **Several library folders:** add paths to local midi tab libraries to train the model.
 
 ## Install
 
@@ -95,4 +98,4 @@ See `CLAUDE.md` for architecture notes, `docs/superpowers/` for the design and p
 
 ## Status
 
-Early (0.001). Not yet verified on a second Mac, or with a live Ableton and Superior Drummer 3 session. Kit pitch, attack and length change Groovee's built-in sound only. For plugins like SD3, only per-drum level (velocity) carries over.
+Early (0.001). This is a work in progress and should be treated as such. Should be functional enough to be useful for generating drum patterns to riff along to though :)
