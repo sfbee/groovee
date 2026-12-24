@@ -119,3 +119,32 @@ def test_pattern_text_shows_each_piece():
     p = (tuple([1] + [0] * 15),)
     txt = pattern_text(p)
     assert "kick" in txt and txt.count("\n") >= 6
+
+
+class FakeSender:
+    def __init__(self):
+        self.opened, self.sent, self.active = 0, [], False
+
+    def available(self): return True
+    def open(self): self.opened += 1; return True
+    def send_loop(self, pattern, bpm): self.sent.append((pattern, bpm)); self.active = True; return True
+    def stop(self): self.active = False
+
+
+def test_send_to_ableton_opens_port_and_streams_current_beat_then_follows_new_beats(qtbot, tmp_path):
+    s = Settings(library_paths=[library(tmp_path)])
+    eng = Engine(s, train_kwargs=FAST)
+    sender = FakeSender()
+    w = MainWindow(eng, FakePlayer(), Favorites(), midi_sender=sender); qtbot.addWidget(w)
+    w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    w.generate_btn.click()
+    assert w.send_btn.isEnabled()
+    w.send_btn.click()
+    assert sender.opened == 1 and len(sender.sent) == 1
+    w.generate_btn.click()
+    assert len(sender.sent) == 2  # a new beat replaces the old one in Ableton too
+
+
+def test_send_button_hidden_without_sender(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    assert not w.send_btn.isVisibleTo(w)

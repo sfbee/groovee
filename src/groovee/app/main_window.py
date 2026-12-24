@@ -208,8 +208,9 @@ class MainWindow(QMainWindow):
 
     def _refresh_send_button(self):
         ok = bool(self.midi_sender and self.midi_sender.available())
-        self.send_btn.setVisible(ok or self.midi_sender is not None)
-        self.send_btn.setToolTip("" if ok else "No MIDI port available yet.")
+        self.send_btn.setVisible(self.midi_sender is not None)
+        self.send_btn.setEnabled(ok and self.current is not None)
+        self.send_btn.setToolTip("" if ok else "MIDI isn't available on this Mac.")
 
     # -- library / training -------------------------------------------
     def choose_folder(self) -> Path | None:
@@ -291,6 +292,8 @@ class MainWindow(QMainWindow):
             self.say(("Playing. " + note).strip())
         else:
             self.say("No audio output found, but you can still save the beat as a .mid. " + note)
+        if self.midi_sender is not None and self.midi_sender.active:
+            self.midi_sender.send_loop(result.pattern, bpm)
         self._refresh_send_button()
 
     # -- keep / save / send -------------------------------------------
@@ -335,7 +338,7 @@ class MainWindow(QMainWindow):
     def send_to_ableton(self):
         if self.current is None or self.midi_sender is None:
             return
-        if self.midi_sender.open() and self.midi_sender.send_loop(*self.current) is not False:
+        if self.midi_sender.open() and self.midi_sender.send_loop(*self.current):
             self.say("Sending to Ableton. Arm a drum track listening to the “Groovee” MIDI input.")
         else:
             self.say("Couldn't open a MIDI port for Ableton.")
