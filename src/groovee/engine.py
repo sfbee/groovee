@@ -1,4 +1,5 @@
 import threading
+from collections import defaultdict, deque
 from typing import Callable
 
 from .data.dataset import build_dataset
@@ -10,6 +11,17 @@ from .model.generate import GenerationOptions, GenerationResult, NotTrained, gen
 from .model.markov import MarkovModel
 from .model.train import library_fingerprint, train
 from .settings import Settings, genre_for
+
+
+IDIOM_MIN_SONGS = 3  # a groove found in this many songs is a shared idiom, not any one song's riff
+
+
+def distinctive_patterns(examples) -> set[Pattern]:
+    """Patterns from fewer than IDIOM_MIN_SONGS songs: copying these would lift from specific songs."""
+    songs_by_pattern: dict[Pattern, set] = defaultdict(set)
+    for e in examples:
+        songs_by_pattern[e.pattern].add(e.song)
+    return {p for p, songs in songs_by_pattern.items() if len(songs) < IDIOM_MIN_SONGS}
 
 
 class Engine:
@@ -29,6 +41,7 @@ class Engine:
         self._artists: list[str] = []
         self._genres: list[str] = []
         self._fingerprint = ""
+        self._recent: deque = deque(maxlen=8)  # don't hand back the same beat twice in a row
 
     # -- library -------------------------------------------------------
     def refresh_library(self) -> ScanResult:
@@ -80,7 +93,7 @@ class Engine:
             return
         # quick baseline is usable immediately, while the transformer finishes
         self._markov = fit_markov(bundle)
-        self._training_patterns = {e.pattern for e in bundle.train + bundle.val}
+        self._training_patterns = distinctive_patterns(bundle.train + bundle.val)
         self._artists = sorted(bundle.stats)
         self._genres = sorted(g for g in genres if g != "unknown")
         cached = train_mod.load()
@@ -111,4 +124,6 @@ class Engine:
     def generate(self, opts: GenerationOptions) -> GenerationResult:
         if not self.can_generate:
             raise NotTrained("Groovee is still learning your library.")
-        return generate(self._trained, self._markov, opts, self._training_patterns)
+        result = generate(self._trained, self._markov, opts, self._training_patterns | set(self._recent))
+        self._recent.append(result.pattern)
+        return result

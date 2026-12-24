@@ -96,3 +96,26 @@ def test_make_options_maps_genre_name_to_genre(tmp_path):
     o = eng.make_options("pop-punk")
     assert o.artist is None and o.genre == "pop-punk"
     assert eng.make_options("A").genre == "pop-punk"
+
+
+def test_common_grooves_are_allowed_but_rare_ones_are_protected(tmp_path):
+    from conftest import make_midi
+    d = tmp_path / "idiom" / "A"; d.mkdir(parents=True)
+    rare = [(0, K), (0, H), (2, H), (4, S), (4, H), (6, H), (7, K), (8, H), (10, H), (12, S), (12, H), (14, H)]
+    for i in range(4):
+        make_midi(d / f"common{i}.mid", [GROOVE] * 2)       # same groove in 4 songs = an idiom
+    make_midi(d / "unique.mid", [rare] * 2)                  # one song only = distinctive
+    eng = E.Engine(Settings(library_paths=[tmp_path / "idiom"]), train_kwargs=FAST)
+    eng.refresh_library(); eng.ensure_trained(lambda f: None)
+    from groovee.drums.extract import extract_bars
+    common = (extract_bars(d / "common0.mid")[0],)
+    unique = (extract_bars(d / "unique.mid")[0],)
+    assert common not in eng._training_patterns
+    assert unique in eng._training_patterns
+
+
+def test_consecutive_generates_do_not_repeat_recent_beats(tmp_path):
+    eng = make_engine(tmp_path)
+    eng.refresh_library(); eng.ensure_trained(lambda f: None)
+    seen = [eng.generate(eng.make_options("A", seed=1)).pattern for _ in range(4)]  # same seed on purpose
+    assert len(set(seen)) == 4

@@ -86,9 +86,9 @@ def _repair(p: Pattern) -> Pattern:
 def _make_novel(p: Pattern, training: set[Pattern], rng: random.Random, forbid: int) -> Pattern:
     """Toggle an off-backbone kick/hat until the pattern is not a training copy."""
     spots = [(bi, s) for bi in range(len(p)) for s in range(STEPS_PER_BAR) if s not in _BACKBONE_STEPS]
-    for _ in range(500):
+    for attempt in range(500):
         bars = [list(b) for b in p]
-        for _ in range(1 + rng.randrange(3)):
+        for _ in range(1 + (attempt > 50)):  # change as little as possible
             bi, s = rng.choice(spots)
             bars[bi][s] ^= rng.choice((KICK_BIT, 1 << 2))
         cand = tuple(tuple(m & ~forbid for m in b) for b in bars)
