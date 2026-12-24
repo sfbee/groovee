@@ -20,6 +20,7 @@ from ..export.midi_out import pattern_to_midi
 from ..favorites import Favorites
 from ..model.generate import NotTrained
 from ..paths import app_support_dir
+from .pattern_grid import PatternGrid
 from .workers import DescribeWorker, TrainWorker
 
 NONE_LABEL = "(none)"
@@ -257,8 +258,8 @@ class MainWindow(QMainWindow):
         self.generate_btn.setEnabled(False); self.generate_btn.clicked.connect(self.generate)
         lay.addWidget(self.generate_btn)
 
-        self.pattern_label = QLabel("Pick a style and press Generate."); self.pattern_label.setObjectName("pattern")
-        lay.addWidget(self.pattern_label)
+        self.pattern_grid = PatternGrid(); self.pattern_grid.changed.connect(self._pattern_edited)
+        lay.addWidget(self.pattern_grid)
 
         act = QHBoxLayout()
         self.keep_btn = QPushButton("♥ Keep"); self.save_btn = QPushButton("Save .mid…")
@@ -490,7 +491,7 @@ class MainWindow(QMainWindow):
             return
         bpm = self.bpm_spin.value()
         self.current = (result.pattern, bpm)
-        self.pattern_label.setText(pattern_text(result.pattern))
+        self.pattern_grid.set_pattern(result.pattern)
         for b in (self.keep_btn, self.save_btn):
             b.setEnabled(True)
         note = " ".join(result.notes)
@@ -503,6 +504,15 @@ class MainWindow(QMainWindow):
         if self.midi_sender is not None and self.midi_sender.active:
             self.midi_sender.send_loop(result.pattern, bpm)
         self._refresh_send_button()
+
+    def _pattern_edited(self, pattern):
+        if self.current is None:
+            return
+        self.current = (pattern, self.current[1])
+        if self.sound_cb.isChecked():
+            self.player.start(*self.current)
+        if self.midi_sender is not None and self.midi_sender.active:
+            self.midi_sender.send_loop(*self.current)
 
     # -- keep / save / send -------------------------------------------
     def keep(self):
@@ -528,7 +538,7 @@ class MainWindow(QMainWindow):
         fav = next((f for f in self.favorites.list() if f.id == item.data(Qt.UserRole)), None)
         if fav:
             self.current = (fav.pattern, fav.bpm)
-            self.pattern_label.setText(pattern_text(fav.pattern))
+            self.pattern_grid.set_pattern(fav.pattern)
             if self.sound_cb.isChecked():
                 self.player.start(fav.pattern, fav.bpm)
 

@@ -455,3 +455,29 @@ def test_describe_ignores_empty_text(qtbot, tmp_path):
     w = describe_window(qtbot, tmp_path, lambda t, s: calls.append(t) or Request())
     w.describe_edit.setText("   "); w.describe_btn.click()
     assert calls == [] and w.current is None
+
+
+# -- editing the pattern by clicking ------------------------------------------
+from PySide6.QtCore import Qt
+
+
+def test_clicking_a_cell_edits_the_current_beat_and_replays_it(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player=player)
+    w.generate()
+    before = w.current[0]
+    bit, bar, step = 4, 0, 7  # crash on an off-beat: never in a generated beat
+    assert not before[bar][step] & (1 << bit)
+    player.calls.clear()
+    qtbot.mouseClick(w.pattern_grid, Qt.LeftButton, pos=w.pattern_grid.cell_rect(bit, bar, step).center())
+    assert w.current[0][bar][step] & (1 << bit)
+    assert player.calls and player.calls[-1][0] == w.current[0]
+
+
+def test_edited_beat_is_what_keep_saves(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    w.generate()
+    qtbot.mouseClick(w.pattern_grid, Qt.LeftButton, pos=w.pattern_grid.cell_rect(4, 0, 7).center())
+    edited = w.current[0]
+    w.keep()
+    assert w.favorites.list()[-1].pattern == edited
