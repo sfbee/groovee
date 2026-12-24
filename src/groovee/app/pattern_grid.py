@@ -22,6 +22,8 @@ class PatternGrid(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pattern: Pattern | None = None
+        self._drag = None  # (piece bit, on/off being painted, last cell index)
+        self._dirty = False
         self.setMinimumHeight(ROW_H * len(PIECES) + 8)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
@@ -57,6 +59,24 @@ class PatternGrid(QWidget):
         return None
 
     # -- interaction ----------------------------------------------------
+    # Press on a cell to flip it; keep the button down and drag along the row to paint every cell
+    # you cross with the same on/off state. The beat restarts once, on release.
+    def _nearest_index(self, bit: int, x: float) -> int:
+        """Cell index (bar*16+step) in a row closest to x, so gaps between cells don't break a drag."""
+        n = len(self.pattern) * 16
+        return min(range(n), key=lambda i: abs(self.cell_rect(bit, i // 16, i % 16).center().x() - x))
+
+    def _set(self, bit: int, index: int, on: bool):
+        bar, step = divmod(index, 16)
+        mask = self.pattern[bar][step]
+        new = mask | (1 << bit) if on else mask & ~(1 << bit)
+        if new != mask:
+            bars = [list(b) for b in self.pattern]
+            bars[bar][step] = new
+            self.pattern = tuple(tuple(b) for b in bars)
+            self._dirty = True
+            self.update()
+
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
@@ -64,11 +84,28 @@ class PatternGrid(QWidget):
         if hit is None:
             return
         bit, bar, step = hit
-        bars = [list(b) for b in self.pattern]
-        bars[bar][step] ^= 1 << bit
-        self.pattern = tuple(tuple(b) for b in bars)
-        self.update()
-        self.changed.emit(self.pattern)
+        value = not self.pattern[bar][step] & (1 << bit)
+        self._drag = (bit, value, bar * 16 + step)
+        self._dirty = False
+        self._set(bit, bar * 16 + step, value)
+
+    def mouseMoveEvent(self, e):
+        if self._drag is None or not self.pattern:
+            return
+        bit, value, last = self._drag
+        idx = self._nearest_index(bit, e.position().x())
+        step = 1 if idx >= last else -1
+        for i in range(last + step, idx + step, step):
+            self._set(bit, i, value)
+        self._drag = (bit, value, idx)
+
+    def mouseReleaseEvent(self, e):
+        if self._drag is None:
+            return
+        self._drag = None
+        if self._dirty:
+            self._dirty = False
+            self.changed.emit(self.pattern)
 
     # -- painting -------------------------------------------------------
     def paintEvent(self, _):

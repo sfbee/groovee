@@ -1,4 +1,6 @@
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
 
 from groovee.app.pattern_grid import PatternGrid
 
@@ -47,3 +49,42 @@ def test_no_pattern_ignores_clicks(qtbot):
 def test_handles_four_bars_within_width(qtbot):
     g = grid(qtbot, P * 2)
     assert g.cell_rect(6, 3, 15).right() <= g.width()
+
+
+def drag(qtbot, g, start, end):
+    """Press at start, move along the line to end with the button held, release."""
+    QTest.mousePress(g, Qt.LeftButton, Qt.NoModifier, start)
+    n = 20
+    for i in range(1, n + 1):
+        p = QPoint(start.x() + (end.x() - start.x()) * i // n, start.y() + (end.y() - start.y()) * i // n)
+        g.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, QPointF(p), QPointF(g.mapToGlobal(p)),
+                                     Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+    QTest.mouseRelease(g, Qt.LeftButton, Qt.NoModifier, end)
+
+
+def test_dragging_across_empty_cells_turns_them_all_on_with_one_change(qtbot):
+    g = grid(qtbot)
+    emitted = []
+    g.changed.connect(emitted.append)
+    drag(qtbot, g, g.cell_rect(2, 0, 1).center(), g.cell_rect(2, 0, 7).center())
+    assert all(g.pattern[0][s] & 4 for s in range(1, 8))
+    assert len(emitted) == 1  # the beat restarts once, when the mouse is released
+
+
+def test_dragging_starting_on_a_note_erases_what_it_crosses(qtbot):
+    g = grid(qtbot, (tuple([4] * 16), tuple([4] * 16)))
+    drag(qtbot, g, g.cell_rect(2, 0, 2).center(), g.cell_rect(2, 0, 6).center())
+    assert [g.pattern[0][s] for s in range(16)] == [4, 4, 0, 0, 0, 0, 0, 4] + [4] * 8
+
+
+def test_drag_stays_on_the_row_it_started_in(qtbot):
+    g = grid(qtbot)
+    drag(qtbot, g, g.cell_rect(2, 0, 1).center(), g.cell_rect(5, 0, 5).center())
+    assert not any(g.pattern[0][s] & (1 << 5) for s in range(16))
+    assert g.pattern[0][3] & 4
+
+
+def test_drag_continues_into_the_next_bar(qtbot):
+    g = grid(qtbot)
+    drag(qtbot, g, g.cell_rect(2, 0, 14).center(), g.cell_rect(2, 1, 2).center())
+    assert g.pattern[0][15] & 4 and g.pattern[1][0] & 4 and g.pattern[1][2] & 4
