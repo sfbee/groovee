@@ -12,7 +12,7 @@ from ..library.scanner import Song
 from ..paths import app_support_dir
 from .transformer import GrooveModel
 
-MAX_LEN = 40
+MAX_LEN = 72  # BOS + genre + artist + 4 bars x 16 steps + EOS = 68
 
 
 @dataclass
@@ -127,6 +127,8 @@ def load() -> TrainedModel | None:
         return None
     try:
         d = torch.load(f, map_location="cpu", weights_only=False)
+        if d["config"].get("max_len", 0) < MAX_LEN:
+            return None  # saved before 3-4 bar support; retrain
         vocab = Vocab(tuple(d["artists"]), tuple(d["genres"]))
         model = GrooveModel(vocab.size, **d["config"])
         model.load_state_dict(d["state"])

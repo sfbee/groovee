@@ -252,3 +252,65 @@ def test_sound_choice_persists(qtbot, tmp_path):
     w, _ = sender_window(qtbot, tmp_path, FakePlayer())
     w.sound_cb.setChecked(False)
     assert st.load().play_sound is False
+
+
+def test_bars_choice_one_to_four_generates_that_many_bars(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player)
+    assert [w.bars_combo.itemText(i) for i in range(w.bars_combo.count())] == ["1", "2", "3", "4"]
+    for n in (1, 2, 3, 4):
+        w.bars_combo.setCurrentText(str(n)); w.generate_btn.click()
+        assert len(player.calls[-1][0]) == n
+    from groovee import settings as st
+    assert st.load().bars == 4
+
+
+def tempo_window(qtbot, tmp_path, **settings_kw):
+    root = tmp_path / "tempos"
+    for artist, bpms in (("Fast", (200, 204, 196)), ("Slow", (140, 150, 145))):
+        d = root / artist; d.mkdir(parents=True)
+        for i, b in enumerate(bpms):
+            make_midi(d / f"s{i}.mid", [GROOVE] * 4, bpm=b)
+    calls = []
+    s = Settings(library_paths=[root], **settings_kw)
+    eng = Engine(s, train_kwargs=FAST)
+    from groovee.ableton.mcp_push import PushResult
+    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_tempo=lambda b: calls.append(b) or PushResult(True, "ok"))
+    qtbot.addWidget(w); w.start()
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    return w, calls
+
+
+def test_changing_style_sets_suggested_tempo_when_auto_on(qtbot, tmp_path):
+    w, _ = tempo_window(qtbot, tmp_path)
+    w.style_combo.setCurrentText("Slow");  assert w.bpm_spin.value() == 145
+    w.style_combo.setCurrentText("Fast");  assert w.bpm_spin.value() == 200
+
+
+def test_auto_off_keeps_tempo_but_offers_button(qtbot, tmp_path):
+    w, _ = tempo_window(qtbot, tmp_path, auto_tempo=False, bpm=170)
+    w.style_combo.setCurrentText("Slow")
+    assert w.bpm_spin.value() == 170
+    assert w.tempo_hint_btn.isVisibleTo(w) and "145" in w.tempo_hint_btn.text()
+    w.tempo_hint_btn.click()
+    assert w.bpm_spin.value() == 145 and not w.tempo_hint_btn.isVisibleTo(w)
+
+
+def test_unchecking_auto_tempo_persists(qtbot, tmp_path):
+    from groovee import settings as st
+    w, _ = tempo_window(qtbot, tmp_path)
+    w.auto_tempo_cb.setChecked(False)
+    assert st.load().auto_tempo is False
+
+
+def test_bpm_change_sets_ableton_tempo_when_mcp_enabled(qtbot, tmp_path):
+    w, calls = tempo_window(qtbot, tmp_path, enable_ableton_mcp=True, auto_tempo=False)
+    w.bpm_spin.setValue(133)
+    qtbot.waitUntil(lambda: 133 in calls, timeout=3000)
+
+
+def test_bpm_change_does_not_touch_ableton_when_mcp_disabled(qtbot, tmp_path):
+    w, calls = tempo_window(qtbot, tmp_path, auto_tempo=False)
+    w.bpm_spin.setValue(133)
+    qtbot.wait(700)
+    assert calls == []

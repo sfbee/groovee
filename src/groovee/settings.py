@@ -24,6 +24,7 @@ class Settings:
     allow_open_hats: bool = True
     enable_ableton_mcp: bool = False
     play_sound: bool = True
+    auto_tempo: bool = True
 
 
 def _file() -> Path:
@@ -44,7 +45,9 @@ def load() -> Settings:
         d = json.loads(f.read_text())
         d["library_paths"] = [Path(p) for p in d.get("library_paths", [])]
         known = Settings.__dataclass_fields__
-        return Settings(**{k: v for k, v in d.items() if k in known})
+        st = Settings(**{k: v for k, v in d.items() if k in known})
+        st.bars = min(4, max(1, int(st.bars)))
+        return st
     except Exception:
         f.rename(f.with_name(f"settings.json.bak{int(time.time())}"))
         return Settings()

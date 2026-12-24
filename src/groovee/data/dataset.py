@@ -7,7 +7,7 @@ from ..drums.fills import core_flags
 from ..drums.groove import is_driving
 from ..library.scanner import Song
 from ..settings import Settings, genre_for
-from .tokens import Pattern, Vocab
+from .tokens import MAX_BARS, Pattern, Vocab
 
 
 @dataclass(frozen=True)
@@ -43,8 +43,8 @@ def song_windows(bars) -> list[Pattern]:
     out: list[Pattern] = []
     flags = [c and is_driving(b) for b, c in zip(bars, core_flags(bars))]
     for run in _runs(bars, flags):
-        out.extend((b,) for b in run)
-        out.extend((run[i], run[i + 1]) for i in range(len(run) - 1))
+        for n in range(1, MAX_BARS + 1):
+            out.extend(tuple(run[i:i + n]) for i in range(len(run) - n + 1))
     return out
 
 

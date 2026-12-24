@@ -119,3 +119,22 @@ def test_consecutive_generates_do_not_repeat_recent_beats(tmp_path):
     eng.refresh_library(); eng.ensure_trained(lambda f: None)
     seen = [eng.generate(eng.make_options("A", seed=1)).pattern for _ in range(4)]  # same seed on purpose
     assert len(set(seen)) == 4
+
+
+def tempo_lib(tmp_path):
+    from conftest import make_midi
+    root = tmp_path / "tempos"
+    for artist, bpms in (("Fast", (200, 204, 196)), ("Slow", (140, 150, 145))):
+        d = root / artist; d.mkdir(parents=True)
+        for i, b in enumerate(bpms):
+            make_midi(d / f"s{i}.mid", [GROOVE] * 4, bpm=b)
+    return root
+
+
+def test_suggested_bpm_for_artist_and_genre(tmp_path):
+    s = Settings(library_paths=[tempo_lib(tmp_path)], artist_genres={"Fast": "pop-punk", "Slow": "pop-punk"})
+    eng = E.Engine(s, train_kwargs=FAST)
+    eng.refresh_library(); eng.ensure_trained(lambda f: None)
+    assert eng.suggested_bpm("Fast") == 200 and eng.suggested_bpm("Slow") == 145
+    assert eng.suggested_bpm("pop-punk") == 173  # median of the six song tempos (140 145 150 196 200 204)
+    assert eng.suggested_bpm("Nobody") is None

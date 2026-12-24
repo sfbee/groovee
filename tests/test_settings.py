@@ -50,3 +50,12 @@ def test_play_sound_defaults_on_and_persists(tmp_path, monkeypatch):
     assert s.play_sound is True
     s.play_sound = False; settings.save(s)
     assert settings.load().play_sound is False
+
+
+def test_bars_clamped_to_one_through_four(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROOVEE_HOME", str(tmp_path))
+    from groovee.paths import app_support_dir
+    (app_support_dir() / "settings.json").write_text('{"bars": 9}')
+    assert settings.load().bars == 4
+    (app_support_dir() / "settings.json").write_text('{"bars": 0}')
+    assert settings.load().bars == 1

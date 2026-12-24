@@ -9,6 +9,7 @@ NONE_GENRE = STEP_BASE + N_MASKS  # 131
 NONE_ARTIST = NONE_GENRE + 1  # 132
 _COND_BASE = NONE_ARTIST + 1
 STEPS_PER_BAR = 16
+MAX_BARS = 4
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,6 @@ def encode(pattern: Pattern, artist: str | None, genre: str | None, vocab: Vocab
 
 def decode(tokens: list[int]) -> Pattern:
     steps = [t - STEP_BASE for t in tokens if STEP_BASE <= t < STEP_BASE + N_MASKS]
-    if len(steps) not in (STEPS_PER_BAR, 2 * STEPS_PER_BAR):
-        raise ValueError(f"expected 16 or 32 steps, got {len(steps)}")
+    if len(steps) % STEPS_PER_BAR or not 1 <= len(steps) // STEPS_PER_BAR <= MAX_BARS:
+        raise ValueError(f"expected 1 to {MAX_BARS} whole bars of 16 steps, got {len(steps)} steps")
     return tuple(tuple(steps[i:i + STEPS_PER_BAR]) for i in range(0, len(steps), STEPS_PER_BAR))

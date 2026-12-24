@@ -15,7 +15,7 @@ def main() -> int:
     app.setApplicationName("Groovee")
     engine = Engine(settings_store.load())
     win = MainWindow(engine, Player(), Favorites(), midi_sender=MidiPortSender())
-    win.resize(560, 760)
+    win.resize(700, 780)
     win.show()
     win.start()
     return app.exec()

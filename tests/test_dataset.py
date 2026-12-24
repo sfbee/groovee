@@ -58,3 +58,10 @@ def test_non_driving_bars_excluded_from_training(midi_factory):
     from groovee.drums.groove import is_driving
     assert b.train and all(is_driving(bar) for e in b.train + b.val for bar in e.pattern)
     assert all(len(e.pattern) == 1 for e in b.train + b.val)  # the bad bar splits the 2-bar window
+
+
+def test_windows_of_one_to_four_bars(midi_factory):
+    p = midi_factory("five.mid", [GROOVE] * 5)
+    b = build_dataset([Song(p, "A", "five", False)], Settings(), Vocab.build(["A"], []))
+    from collections import Counter
+    assert Counter(len(e.pattern) for e in b.train + b.val) == {1: 5, 2: 4, 3: 3, 4: 2}

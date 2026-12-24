@@ -1,8 +1,10 @@
 import threading
 from collections import defaultdict, deque
+from statistics import median
 from typing import Callable
 
 from .data.dataset import build_dataset
+from .drums.tempo import extract_tempo
 from .data.tokens import Pattern, Vocab
 from .library.scanner import ScanResult, Song, scan
 from .model import train as train_mod
@@ -41,6 +43,7 @@ class Engine:
         self._artists: list[str] = []
         self._genres: list[str] = []
         self._fingerprint = ""
+        self._tempos: dict[str, list[int]] = {}
         self._recent: deque = deque(maxlen=8)  # don't hand back the same beat twice in a row
 
     # -- library -------------------------------------------------------
@@ -81,6 +84,11 @@ class Engine:
         if fp == self._fingerprint and self._trained is not None:
             progress(1.0)
             return
+        self._tempos = {}
+        for song in self.songs:
+            bpm = extract_tempo(song.path)
+            if bpm:
+                self._tempos.setdefault(song.artist, []).append(bpm)
         self.message = "Learning your drummers…"
         genres = {genre_for(self.settings, s.artist) for s in self.songs}
         vocab = Vocab.build({s.artist for s in self.songs}, genres)
@@ -106,6 +114,16 @@ class Engine:
             self._trained = tm
         self._fingerprint = fp
         self.message = f"Ready: learned from {len(self.songs) - len(self.skipped)} songs by {len(self._artists)} artists."
+
+    def suggested_bpm(self, style: str | None) -> int | None:
+        """Typical tempo (median of the songs' own tempos) for an artist or genre, within 60-260."""
+        if not style:
+            return None
+        if style in self._tempos:
+            vals = self._tempos[style]
+        else:
+            vals = [b for a, bs in self._tempos.items() if genre_for(self.settings, a) == style for b in bs]
+        return min(260, max(60, round(median(vals)))) if vals else None
 
     # -- generation ----------------------------------------------------
     def make_options(self, style: str | None, blend: str | None = None, **overrides) -> GenerationOptions:

@@ -85,3 +85,15 @@ def test_error_response_returns_failed_result():
         assert not r.ok and "boom" in r.message
     finally:
         f.close()
+
+
+def test_set_live_tempo_sends_tempo_command(fake):
+    from groovee.ableton.mcp_push import set_live_tempo
+    r = set_live_tempo(172, port=fake.port)
+    assert r.ok and [c["type"] for c in fake.commands] == ["set_tempo"]
+    assert fake.commands[0]["params"] == {"tempo": 172}
+
+
+def test_set_live_tempo_unreachable_returns_failed_result():
+    from groovee.ableton.mcp_push import set_live_tempo
+    assert not set_live_tempo(172, port=1, timeout=0.5).ok

@@ -57,3 +57,16 @@ def test_fingerprint_changes_when_file_added(tmp_path):
 def test_load_returns_none_when_no_model(tmp_path, monkeypatch):
     monkeypatch.setenv("GROOVEE_HOME", str(tmp_path))
     assert T.load() is None
+
+
+def test_model_context_fits_four_bars_plus_conditioning():
+    assert T.MAX_LEN >= 3 + 64 + 1
+
+
+def test_load_rejects_model_saved_with_short_context(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROOVEE_HOME", str(tmp_path))
+    v = Vocab.build(["A", "B"], ["g"])
+    tm = T.train(tiny_bundle(), v, lambda f: None, **KW)
+    tm.config = dict(tm.config, max_len=40)
+    T.save(tm)
+    assert T.load() is None  # an old model could not generate 4 bars

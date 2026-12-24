@@ -64,3 +64,16 @@ def push_pattern(pattern: Pattern, bpm: int, track_name: str = "Groovee Drums", 
     except OSError:
         return PushResult(False, "Couldn't reach Ableton. Is Live open with the AbletonMCP control surface on?")
     return PushResult(True, f"Added a clip on the “{track_name}” track. Drop a Drum Rack on it to hear it.")
+
+
+def set_live_tempo(bpm: int, *, host: str = "127.0.0.1", port: int = DEFAULT_PORT, timeout: float = 2.0) -> PushResult:
+    """Set Ableton's song tempo through the AbletonMCP remote script."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            _call(s, "set_tempo", {"tempo": bpm})
+    except _Error as e:
+        return PushResult(False, str(e))
+    except OSError:
+        return PushResult(False, "Couldn't reach Ableton to set the tempo.")
+    return PushResult(True, f"Ableton tempo set to {bpm} BPM.")

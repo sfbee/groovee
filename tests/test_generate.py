@@ -164,3 +164,12 @@ def test_make_novel_keeps_pattern_driving_even_with_minimal_hats():
     for seed in range(100):
         out = G._make_novel(base, {base}, random.Random(seed), 0)
         assert out != base and all(is_driving(b) for b in out)
+
+
+def test_up_to_four_bars(world):
+    from groovee.drums.groove import is_driving
+    tm, mk, ts = world
+    for bars in (1, 2, 3, 4):
+        for seed in range(5):
+            p = G.generate(tm, mk, opts(bars=bars, seed=seed), ts).pattern
+            assert len(p) == bars and all(len(b) == 16 and is_driving(b) for b in p)

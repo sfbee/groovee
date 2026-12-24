@@ -1,17 +1,17 @@
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, Qt, QUrl
+from PySide6.QtCore import QMimeData, Qt, QTimer, QUrl
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton, QRadioButton,
+    QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QComboBox,
 )
 
 from .. import settings as settings_store
 from ..data.tokens import Pattern
 from ..drums.vocab import PIECES
-from ..ableton.mcp_push import push_pattern
+from ..ableton.mcp_push import push_pattern, set_live_tempo
 from ..engine import Engine
 from ..export.midi_out import pattern_to_midi
 from ..favorites import Favorites
@@ -25,7 +25,7 @@ QPushButton#generate { font-size: 28px; font-weight: 700; padding: 22px; border-
                        background: #e8553d; color: white; }
 QPushButton#generate:disabled { background: #bdbdbd; }
 QPushButton#generate:hover:!disabled { background: #f06a52; }
-QLabel#pattern { font-family: Menlo, monospace; font-size: 13px; }
+QLabel#pattern { font-family: Menlo, monospace; font-size: 12px; }
 """
 
 
@@ -118,10 +118,15 @@ class SettingsDialog(QDialog):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None, mcp_push=push_pattern):
+    def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None, mcp_push=push_pattern,
+                 mcp_tempo=set_live_tempo):
         super().__init__()
         self.engine, self.player, self.favorites, self.midi_sender = engine, player, favorites, midi_sender
         self.mcp_push = mcp_push
+        self.mcp_tempo = mcp_tempo
+        self._tempo_timer = QTimer(self); self._tempo_timer.setSingleShot(True); self._tempo_timer.setInterval(300)
+        self._tempo_timer.timeout.connect(self._push_tempo_to_ableton)
+        self._suggested: int | None = None
         self.current: tuple[Pattern, int] | None = None
         self._worker = None
         self._retrain_requested = False
@@ -145,10 +150,15 @@ class MainWindow(QMainWindow):
 
         tempo_row = QHBoxLayout()
         self.bpm_spin = QSpinBox(); self.bpm_spin.setRange(60, 260); self.bpm_spin.setValue(s.bpm)
-        self.bars1 = QRadioButton("1 bar"); self.bars2 = QRadioButton("2 bars")
-        (self.bars2 if s.bars == 2 else self.bars1).setChecked(True)
+        self.bars_combo = QComboBox(); self.bars_combo.addItems(["1", "2", "3", "4"])
+        self.bars_combo.setCurrentText(str(min(4, max(1, s.bars))))
         tempo_row.addWidget(QLabel("Tempo:")); tempo_row.addWidget(self.bpm_spin); tempo_row.addWidget(QLabel("BPM"))
-        tempo_row.addSpacing(20); tempo_row.addWidget(self.bars1); tempo_row.addWidget(self.bars2); tempo_row.addStretch()
+        self.tempo_hint_btn = QPushButton(); self.tempo_hint_btn.hide()
+        self.tempo_hint_btn.clicked.connect(lambda: self._suggested and self.bpm_spin.setValue(self._suggested))
+        self.auto_tempo_cb = QCheckBox("Match style tempo"); self.auto_tempo_cb.setChecked(s.auto_tempo)
+        self.auto_tempo_cb.toggled.connect(self._auto_tempo_toggled)
+        tempo_row.addWidget(self.tempo_hint_btn); tempo_row.addWidget(self.auto_tempo_cb)
+        tempo_row.addSpacing(20); tempo_row.addWidget(QLabel("Bars:")); tempo_row.addWidget(self.bars_combo); tempo_row.addStretch()
         lay.addLayout(tempo_row)
 
         cb_row = QHBoxLayout()
@@ -195,8 +205,9 @@ class MainWindow(QMainWindow):
 
         for w in (self.fills_cb, self.toms_cb, self.hats_cb):
             w.toggled.connect(self._remember)
-        self.bars1.toggled.connect(self._remember)
+        self.bars_combo.currentTextChanged.connect(self._remember)
         self.bpm_spin.valueChanged.connect(self._bpm_changed)
+        self.style_combo.currentTextChanged.connect(self._style_changed)
         self._reload_favorites()
         self._refresh_send_button()
 
@@ -210,7 +221,7 @@ class MainWindow(QMainWindow):
     def _remember(self):
         s = self.engine.settings
         s.allow_fills, s.allow_toms = self.fills_cb.isChecked(), self.toms_cb.isChecked()
-        s.allow_open_hats, s.bars, s.bpm = self.hats_cb.isChecked(), (2 if self.bars2.isChecked() else 1), self.bpm_spin.value()
+        s.allow_open_hats, s.bars, s.bpm = self.hats_cb.isChecked(), int(self.bars_combo.currentText()), self.bpm_spin.value()
         self.save_settings()
 
     def _sound_toggled(self, on: bool):
@@ -221,8 +232,34 @@ class MainWindow(QMainWindow):
         elif self.current is not None:
             self.player.start(*self.current)
 
+    def _auto_tempo_toggled(self, on: bool):
+        self.engine.settings.auto_tempo = on
+        self.save_settings()
+        self._style_changed(self.style_combo.currentText())
+
+    def _style_changed(self, style: str):
+        self._suggested = self.engine.suggested_bpm(style) if style else None
+        if self._suggested and self.auto_tempo_cb.isChecked():
+            self.bpm_spin.setValue(self._suggested)
+        self._update_tempo_hint()
+
+    def _update_tempo_hint(self):
+        sug = self._suggested
+        show = bool(sug) and sug != self.bpm_spin.value()
+        self.tempo_hint_btn.setVisible(show)
+        if show:
+            self.tempo_hint_btn.setText(f"Use {self.style_combo.currentText()} tempo: {sug} BPM")
+
+    def _push_tempo_to_ableton(self):
+        result = self.mcp_tempo(self.bpm_spin.value())
+        if not result.ok:
+            self.say(result.message)
+
     def _bpm_changed(self, _):
         self._remember()
+        self._update_tempo_hint()
+        if self.engine.settings.enable_ableton_mcp:
+            self._tempo_timer.start()  # debounce: only the last value reaches Ableton
         if self.current is not None:
             self.current = (self.current[0], self.bpm_spin.value())
             if self.sound_cb.isChecked():
@@ -310,7 +347,7 @@ class MainWindow(QMainWindow):
         style = self.style_combo.currentText() or None
         blend = self.blend_combo.currentText()
         opts = self.engine.make_options(
-            style, None if blend in ("", NONE_LABEL) else blend, bars=2 if self.bars2.isChecked() else 1,
+            style, None if blend in ("", NONE_LABEL) else blend, bars=int(self.bars_combo.currentText()),
             allow_fills=self.fills_cb.isChecked(), allow_toms=self.toms_cb.isChecked(),
             allow_open_hats=self.hats_cb.isChecked())
         try:

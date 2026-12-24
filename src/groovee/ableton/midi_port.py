@@ -59,44 +59,41 @@ class MidiPortSender:
             self._thread.start()
         return True
 
+    def _wait_until(self, t: float) -> bool:
+        while (now := time.perf_counter()) < t:
+            if self._stop.wait(min(0.002, t - now)):
+                return False
+        return True
+
     def _run(self):
         out = self._out
-        t0 = time.perf_counter()
-        step_no = 0
+        out.send_message([0xFA])  # MIDI Start, so a follower can start with us
+        next_t = time.perf_counter()
         while not self._stop.is_set():
             with self._lock:
-                pattern, bpm = self._pattern, self._bpm
-            step_s = 60.0 / bpm / 4
-            n = len(pattern) * STEPS_PER_BAR
-            for i in range(n):
-                if self._stop.is_set():
-                    return
-                target = t0 + step_no * step_s
-                while (now := time.perf_counter()) < target:
-                    if self._stop.wait(min(0.002, target - now)):
-                        return
+                pattern = self._pattern
+            for i in range(len(pattern) * STEPS_PER_BAR):
+                with self._lock:
+                    bpm = self._bpm  # tempo changes apply from the very next step
+                step_s = 60.0 / bpm / 4
                 mask = pattern[i // STEPS_PER_BAR][i % STEPS_PER_BAR]
                 notes = [BIT_TO_NOTE[b] for b in range(N_PIECES) if mask & (1 << b)]
-                for note in notes:
-                    out.send_message([0x90 | CH10, note, 100])
-                if notes:
-                    off_at = target + step_s * 0.5
-                    while time.perf_counter() < off_at and not self._stop.is_set():
-                        time.sleep(0.001)
-                    for note in notes:
-                        out.send_message([0x80 | CH10, note, 0])
-                step_no += 1
-            # pick up a new pattern/tempo at the loop boundary
-            with self._lock:
-                if self._pattern is not pattern or self._bpm != bpm:
-                    t0 = time.perf_counter() - 0
-                    step_no = 0
+                events = [(k * step_s / 6, 1, [0xF8]) for k in range(6)]  # 24 clocks per beat
+                events += [(0.0, 0, [0x90 | CH10, n, 100]) for n in notes]
+                events += [(step_s * 0.5, 0, [0x80 | CH10, n, 0]) for n in notes]
+                for offset, _, msg in sorted(events, key=lambda e: (e[0], e[1])):
+                    if not self._wait_until(next_t + offset):
+                        return
+                    out.send_message(msg)
+                next_t += step_s
 
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=1.0)
         if self._out is not None:
+            if self._thread is not None:
+                self._out.send_message([0xFC])  # MIDI Stop
             self._out.send_message([0xB0 | CH10, 123, 0])  # all notes off
             try:
                 self._out.close_port()

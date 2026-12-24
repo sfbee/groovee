@@ -3,11 +3,13 @@ import mido
 import pytest
 
 
-def make_midi(path: Path, bars: list[list[tuple[int, int]]], tpb: int = 480, ts=(4, 4)):
+def make_midi(path: Path, bars: list[list[tuple[int, int]]], tpb: int = 480, ts=(4, 4), bpm: float | None = None):
     """Write a synthetic channel-10 file. Each bar is a list of (step16, gm_note)."""
     mid = mido.MidiFile(ticks_per_beat=tpb)
     tr = mido.MidiTrack()
     mid.tracks.append(tr)
+    if bpm is not None:
+        tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm), time=0))
     tr.append(mido.MetaMessage("time_signature", numerator=ts[0], denominator=ts[1], time=0))
     step = tpb // 4
     bar_ticks = step * 16 if ts == (4, 4) else int(tpb * 4 * ts[0] / ts[1])

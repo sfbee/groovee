@@ -30,3 +30,18 @@ def test_decode_rejects_wrong_length():
     toks = encode(P1, "A", "g", v)
     with pytest.raises(ValueError):
         decode(toks[:-5] + [EOS])
+
+
+def test_roundtrip_up_to_four_bars():
+    v = Vocab.build(["A"], ["g"])
+    for n in (3, 4):
+        p = P1 * n
+        assert decode(encode(p, "A", "g", v)) == p
+
+
+def test_decode_rejects_more_than_four_bars_or_partial_bars():
+    v = Vocab.build(["A"], ["g"])
+    with pytest.raises(ValueError):
+        decode(encode(P1 * 5, "A", "g", v))
+    with pytest.raises(ValueError):
+        decode(encode(P1, "A", "g", v)[:-3] + [EOS])

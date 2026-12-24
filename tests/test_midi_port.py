@@ -56,3 +56,34 @@ def test_new_pattern_replaces_old_without_second_thread():
     s.send_loop(P, 260)
     assert s._thread is t1
     s.stop()
+
+
+class TimedOut(FakeOut):
+    def send_message(self, msg):
+        self.sent.append(list(msg))
+        self.times = getattr(self, "times", []) + [time.perf_counter()]
+
+
+def test_sends_midi_clock_24_per_beat():
+    out = FakeOut(); s = MidiPortSender(out_factory=lambda: out); s.open()
+    s.send_loop(P, 240)                      # 1 bar = 4 beats = 1 s at 240 BPM
+    time.sleep(1.3); s.stop()
+    clocks = sum(1 for m in out.sent if m == [0xF8])
+    assert 24 * 4 <= clocks <= 24 * 6        # about 1.3 s = 5.2 beats
+
+
+def test_sends_start_first_and_stop_last():
+    out = FakeOut(); s = MidiPortSender(out_factory=lambda: out); s.open()
+    s.send_loop(P, 260); time.sleep(0.2); s.stop()
+    assert out.sent[0] == [0xFA]
+    assert [0xFC] in out.sent
+
+
+def test_tempo_change_takes_effect_within_the_loop():
+    out = TimedOut(); s = MidiPortSender(out_factory=lambda: out); s.open()
+    s.send_loop(P, 120); time.sleep(0.4)
+    s.send_loop(P, 240); time.sleep(0.5); s.stop()
+    clock_times = [t for m, t in zip(out.sent, out.times) if m == [0xF8]]
+    last = clock_times[-12:]
+    gaps = sorted(b - a for a, b in zip(last, last[1:]))
+    assert gaps[len(gaps) // 2] < 0.015      # 240 BPM clock = 10.4 ms; 120 BPM would be 20.8 ms
