@@ -15,7 +15,7 @@ def is_fill(bar: tuple[int, ...], context_median_density: float) -> bool:
     if toms >= 2:
         return True
     off_snares = sum(1 for i, m in enumerate(bar) if (m & SNARE_BIT) and i not in _BACKBONE_SNARE_STEPS)
-    return density(bar) > 2 * context_median_density and (off_snares + toms) >= 3
+    return density(bar) > 1.5 * context_median_density and (off_snares + toms) >= 3
 
 
 def split_core_and_fills(bars: list[tuple[int, ...]]) -> tuple[list, list]:

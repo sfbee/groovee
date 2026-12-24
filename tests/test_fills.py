@@ -42,7 +42,7 @@ def test_density_spike_vs_median_is_fill():
     for i in (1, 2, 3, 5, 6):
         b[i] |= S
     b[0] |= K
-    assert density(tuple(b)) > 2 * d
+    assert density(tuple(b)) > 1.5 * d
     assert is_fill(tuple(b), d)
 
 
