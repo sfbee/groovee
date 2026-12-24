@@ -243,8 +243,11 @@ class MainWindow(QMainWindow):
         cb_row = QHBoxLayout()
         self.fills_cb = QCheckBox("Allow fills"); self.toms_cb = QCheckBox("Allow tom rolls")
         self.hats_cb = QCheckBox("Open hats")
+        self.tom_groove_cb = QCheckBox("Tom groove")
+        self.tom_groove_cb.setToolTip("Toms play the driving pulse instead of the hats.")
+        self.tom_groove_cb.setChecked(s.tom_groove)
         self.fills_cb.setChecked(s.allow_fills); self.toms_cb.setChecked(s.allow_toms); self.hats_cb.setChecked(s.allow_open_hats)
-        for cb in (self.fills_cb, self.toms_cb, self.hats_cb):
+        for cb in (self.fills_cb, self.toms_cb, self.tom_groove_cb, self.hats_cb):
             cb_row.addWidget(cb)
         self.kit_btn = QPushButton("🥁 Kit…"); self.kit_btn.clicked.connect(self.open_kit)
         cb_row.addStretch(); cb_row.addWidget(self.kit_btn); lay.addLayout(cb_row)
@@ -291,7 +294,7 @@ class MainWindow(QMainWindow):
         self.status_label = QLabel(engine.message); self.status_label.setWordWrap(True)
         lay.addWidget(self.status_label)
 
-        for w in (self.fills_cb, self.toms_cb, self.hats_cb):
+        for w in (self.fills_cb, self.toms_cb, self.tom_groove_cb, self.hats_cb):
             w.toggled.connect(self._remember)
         self.bars_combo.currentTextChanged.connect(self._remember)
         self.bpm_spin.valueChanged.connect(self._bpm_changed)
@@ -310,6 +313,7 @@ class MainWindow(QMainWindow):
     def _remember(self):
         s = self.engine.settings
         s.allow_fills, s.allow_toms = self.fills_cb.isChecked(), self.toms_cb.isChecked()
+        s.tom_groove = self.tom_groove_cb.isChecked()
         s.allow_open_hats, s.bars, s.bpm = self.hats_cb.isChecked(), int(self.bars_combo.currentText()), self.bpm_spin.value()
         self.save_settings()
 
@@ -470,7 +474,8 @@ class MainWindow(QMainWindow):
         self.blend_combo.setCurrentText(req.blend if req.blend and self.blend_combo.findText(req.blend) >= 0 else NONE_LABEL)
         if req.bars:
             self.bars_combo.setCurrentText(str(req.bars))
-        for cb, v in ((self.fills_cb, req.allow_fills), (self.toms_cb, req.allow_toms), (self.hats_cb, req.allow_open_hats)):
+        for cb, v in ((self.fills_cb, req.allow_fills), (self.toms_cb, req.allow_toms),
+                       (self.tom_groove_cb, req.tom_groove), (self.hats_cb, req.allow_open_hats)):
             if v is not None:
                 cb.setChecked(v)
         if req.bpm:
@@ -491,7 +496,7 @@ class MainWindow(QMainWindow):
         opts = self.engine.make_options(
             style, None if blend in ("", NONE_LABEL) else blend, bars=int(self.bars_combo.currentText()),
             allow_fills=self.fills_cb.isChecked(), allow_toms=self.toms_cb.isChecked(),
-            allow_open_hats=self.hats_cb.isChecked())
+            allow_open_hats=self.hats_cb.isChecked(), tom_groove=self.tom_groove_cb.isChecked())
         try:
             result = self.engine.generate(opts)
         except NotTrained:

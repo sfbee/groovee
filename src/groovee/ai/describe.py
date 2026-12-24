@@ -30,6 +30,7 @@ class Request:
     allow_fills: bool | None = None
     allow_toms: bool | None = None
     allow_open_hats: bool | None = None
+    tom_groove: bool | None = None
     drums_off: list[str] = field(default_factory=list)
 
 
@@ -51,7 +52,7 @@ def _prompt(text: str, styles: list[str]) -> str:
         f"Available styles (artists and genres): {json.dumps(styles)}\n"
         f"Drum pieces that can be switched off: {json.dumps(list(PIECES))}\n"
         'Keys (omit any the request does not mention): "style" (one of the styles), "blend" (another style to mix in), '
-        '"bpm" (60-260), "bars" (1-4), "fills" (bool), "toms" (bool, tom rolls), "open_hats" (bool), '
+        '"bpm" (60-260), "bars" (1-4), "fills" (bool), "toms" (bool, tom rolls at the end of the last bar), "tom_groove" (bool, toms play the driving pulse instead of the hats: for tom-heavy beats), "open_hats" (bool), '
         '"drums_off" (list of pieces).\n'
         f"Request: {text}"
     )
@@ -88,6 +89,7 @@ def parse_reply(text: str, styles: list[str]) -> Request:
         style=_match(d.get("style"), styles), blend=_match(d.get("blend"), styles),
         bpm=_num(d.get("bpm"), 60, 260), bars=_num(d.get("bars"), 1, 4),
         allow_fills=_flag(d.get("fills")), allow_toms=_flag(d.get("toms")), allow_open_hats=_flag(d.get("open_hats")),
+        tom_groove=_flag(d.get("tom_groove")),
         drums_off=[p for p in off if p in PIECES] if isinstance(off, list) else [])
 
 

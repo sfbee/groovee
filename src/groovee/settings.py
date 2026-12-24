@@ -22,6 +22,7 @@ class Settings:
     allow_fills: bool = False
     allow_toms: bool = False
     allow_open_hats: bool = True
+    tom_groove: bool = False
     enable_ableton_mcp: bool = False
     play_sound: bool = True
     auto_tempo: bool = True

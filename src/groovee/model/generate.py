@@ -27,6 +27,7 @@ class GenerationOptions:
     bars: int = 1
     allow_fills: bool = False
     allow_toms: bool = False
+    tom_groove: bool = False  # toms carry the pulse instead of the hats
     allow_open_hats: bool = True
     temperature: float = 0.9
     seed: int | None = None
@@ -112,6 +113,16 @@ def _apply_fill(p: Pattern, allow_toms: bool, disabled: int = 0) -> Pattern:
     return tuple(tuple(b) for b in bars)
 
 
+TIMEKEEPING_BITS = (1 << 2) | OPEN_HAT_BIT | (1 << 5)  # closed hat, open hat, ride
+
+
+def _apply_tom_groove(p: Pattern, disabled: int = 0) -> Pattern:
+    """Move the hat/ride pulse onto the tom, keeping kick, snare and crash where they are."""
+    if disabled & TOM_BIT:
+        return p
+    return tuple(tuple((m & ~TIMEKEEPING_BITS) | (TOM_BIT if m & TIMEKEEPING_BITS else 0) for m in bar) for bar in p)
+
+
 def generate(trained: TrainedModel | None, markov: MarkovModel | None,
              opts: GenerationOptions, training_patterns: set[Pattern]) -> GenerationResult:
     notes: list[str] = []
@@ -142,6 +153,8 @@ def generate(trained: TrainedModel | None, markov: MarkovModel | None,
         if pattern in training_patterns:
             pattern = _make_novel(pattern, training_patterns, rng, forbid)
             notes.append("Tweaked slightly so it isn't a copy of a song.")
+    if opts.tom_groove:
+        pattern = _apply_tom_groove(pattern, opts.disabled_bits)
     if opts.allow_fills or opts.allow_toms:
         pattern = _apply_fill(pattern, opts.allow_toms, opts.disabled_bits)
     return GenerationResult(pattern, "transformer" if use_transformer else "markov", notes)

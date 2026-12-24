@@ -509,3 +509,19 @@ def test_undo_shortcut_undoes_typing_in_describe_box_not_the_pattern(qtbot, tmp_
     assert w.current[0] == edited
     w.pattern_grid.setFocus(); w._undo_key(False)
     assert w.current[0] != edited
+
+
+def test_tom_groove_checkbox_puts_the_pulse_on_the_toms_and_is_remembered(qtbot, tmp_path):
+    w, eng = ready_window(qtbot, tmp_path)
+    w.tom_groove_cb.setChecked(True)
+    assert eng.settings.tom_groove is True
+    w.generate()
+    bars = w.current[0]
+    assert any(s & 64 for b in bars for s in b) and not any(s & (4 | 8 | 32) for b in bars for s in b)
+
+
+def test_describe_can_ask_for_a_tom_groove(qtbot, tmp_path):
+    w = describe_window(qtbot, tmp_path, lambda t, styles: Request(tom_groove=True))
+    w.describe_edit.setText("tom heavy"); w.describe_btn.click()
+    qtbot.waitUntil(lambda: w.current is not None, timeout=10000)
+    assert w.tom_groove_cb.isChecked() and any(s & 64 for b in w.current[0] for s in b)

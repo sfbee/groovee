@@ -75,3 +75,8 @@ def test_describe_reports_timeout():
 def test_describe_without_claude_installed():
     with pytest.raises(DescribeError, match="isn't installed"):
         describe("x", STYLES, run=fake_run(), claude_path=None)
+
+
+def test_parse_tom_groove_flag():
+    assert parse_reply(reply(tom_groove=True), STYLES).tom_groove is True
+    assert parse_reply(reply(bpm=150), STYLES).tom_groove is None

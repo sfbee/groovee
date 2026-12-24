@@ -190,3 +190,33 @@ def test_hats_disabled_still_keeps_time_with_ride(world):
     for seed in range(15):
         p = G.generate(tm, mk, opts(seed=seed, disabled_bits=H | 8), ts).pattern
         assert all(is_driving(b, disabled=H | 8) for b in p) and any(m & 32 for m in p[0])
+
+
+# -- tom groove: the toms carry the pulse instead of the hats ------------------
+HAT_BITS = 4 | 8 | 32  # closed hat, open hat, ride
+
+
+def test_tom_groove_moves_the_timekeeping_onto_the_toms(world):
+    tm, mk, train_set = world
+    plain = G.generate(tm, mk, opts(bars=2), train_set).pattern
+    toms = G.generate(tm, mk, opts(bars=2, tom_groove=True), train_set).pattern
+    for pb, tb in zip(plain, toms):
+        for p, t in zip(pb, tb):
+            assert t & ~(HAT_BITS | TOM_BIT) == p & ~(HAT_BITS | TOM_BIT)  # kick, snare, crash untouched
+            assert not t & HAT_BITS
+            assert bool(t & TOM_BIT) == bool(p & HAT_BITS)  # a tom wherever a hat was
+    assert sum(1 for b in toms for s in b if s & TOM_BIT) >= 4
+
+
+def test_tom_groove_is_a_pulse_not_a_roll(world):
+    tm, mk, train_set = world
+    bar = G.generate(tm, mk, opts(tom_groove=True), train_set).pattern[0]
+    assert any(not bar[s] & TOM_BIT for s in range(16))  # gaps between toms: it is a groove
+    assert bar[0] & KICK_BIT and bar[4] & SNARE_BIT and bar[12] & SNARE_BIT
+
+
+def test_tom_groove_ignored_when_tom_is_switched_off_in_the_kit(world):
+    tm, mk, train_set = world
+    pat = G.generate(tm, mk, opts(tom_groove=True, disabled_bits=TOM_BIT), train_set).pattern
+    assert not any(s & TOM_BIT for b in pat for s in b)
+    assert any(s & HAT_BITS for b in pat for s in b)
