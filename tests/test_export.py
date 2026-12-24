@@ -31,3 +31,20 @@ def test_uses_channel_10_and_gm_notes(tmp_path):
     notes = {m.note for t in mido.MidiFile(f).tracks for m in t if m.type == "note_on"}
     assert notes == {36, 38, 42, 46}
     assert all(m.channel == 9 for t in mido.MidiFile(f).tracks for m in t if m.type == "note_on")
+
+
+def test_kit_levels_become_note_velocities(tmp_path):
+    from groovee.kit import PieceKit, default_kit
+    k = default_kit(); k["kick"] = PieceKit(level=50); k["snare"] = PieceKit(level=127)
+    f = tmp_path / "v.mid"
+    pattern_to_midi(P, 120, f, kit=k)
+    vel = {}
+    for t in mido.MidiFile(f).tracks:
+        for m in t:
+            if m.type == "note_on" and m.velocity: vel[m.note] = m.velocity
+    assert vel[36] == 50 and vel[38] == 127 and vel[42] == 100
+
+
+def test_default_velocity_is_unchanged_without_kit(tmp_path):
+    f = tmp_path / "d.mid"; pattern_to_midi(P, 120, f)
+    assert {m.velocity for t in mido.MidiFile(f).tracks for m in t if m.type == "note_on" and m.velocity} == {100}

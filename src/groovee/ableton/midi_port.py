@@ -4,6 +4,7 @@ from typing import Callable
 
 from ..data.tokens import Pattern
 from ..drums.vocab import BIT_TO_NOTE, N_PIECES, STEPS_PER_BAR
+from ..kit import Kit, velocities
 
 CH10 = 9
 
@@ -21,6 +22,7 @@ class MidiPortSender:
         self._out = None
         self._pattern: Pattern | None = None
         self._bpm = 120
+        self._vel = velocities(None)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -48,6 +50,10 @@ class MidiPortSender:
         self._out = out
         return True
 
+    def set_kit(self, kit: Kit) -> None:
+        with self._lock:
+            self._vel = velocities(kit)  # picked up on the very next step
+
     def send_loop(self, pattern: Pattern, bpm: int) -> bool:
         if self._out is None:
             return False
@@ -74,13 +80,13 @@ class MidiPortSender:
                 pattern = self._pattern
             for i in range(len(pattern) * STEPS_PER_BAR):
                 with self._lock:
-                    bpm = self._bpm  # tempo changes apply from the very next step
+                    bpm, vel = self._bpm, self._vel  # tempo/level changes apply from the very next step
                 step_s = 60.0 / bpm / 4
                 mask = pattern[i // STEPS_PER_BAR][i % STEPS_PER_BAR]
-                notes = [BIT_TO_NOTE[b] for b in range(N_PIECES) if mask & (1 << b)]
+                notes = [(BIT_TO_NOTE[b], vel[b]) for b in range(N_PIECES) if mask & (1 << b)]
                 events = [(k * step_s / 6, 1, [0xF8]) for k in range(6)]  # 24 clocks per beat
-                events += [(0.0, 0, [0x90 | CH10, n, 100]) for n in notes]
-                events += [(step_s * 0.5, 0, [0x80 | CH10, n, 0]) for n in notes]
+                events += [(0.0, 0, [0x90 | CH10, n, v]) for n, v in notes]
+                events += [(step_s * 0.5, 0, [0x80 | CH10, n, 0]) for n, _ in notes]
                 for offset, _, msg in sorted(events, key=lambda e: (e[0], e[1])):
                     if not self._wait_until(next_t + offset):
                         return

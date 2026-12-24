@@ -128,6 +128,8 @@ class FakeSender:
     def __init__(self):
         self.opened, self.sent, self.active = 0, [], False
 
+    kit = None
+    def set_kit(self, kit): self.kit = kit
     def available(self): return True
     def open(self): self.opened += 1; return True
     def send_loop(self, pattern, bpm): self.sent.append((pattern, bpm)); self.active = True; return True
@@ -163,7 +165,7 @@ def test_push_button_sends_current_beat_when_enabled(qtbot, tmp_path):
     s = Settings(library_paths=[library(tmp_path)], enable_ableton_mcp=True)
     calls = []
     eng = Engine(s, train_kwargs=FAST)
-    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_push=lambda p, b: calls.append((p, b)) or PushResult(True, "Added a clip."))
+    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_push=lambda p, b, kit=None: calls.append((p, b)) or PushResult(True, "Added a clip."))
     qtbot.addWidget(w); w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
     assert w.push_btn.isVisibleTo(w) and not w.push_btn.isEnabled()
     w.generate_btn.click()
@@ -175,7 +177,7 @@ def test_push_failure_message_shown(qtbot, tmp_path):
     from groovee.ableton.mcp_push import PushResult
     s = Settings(library_paths=[library(tmp_path)], enable_ableton_mcp=True)
     eng = Engine(s, train_kwargs=FAST)
-    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_push=lambda p, b: PushResult(False, "Couldn't reach Ableton."))
+    w = MainWindow(eng, FakePlayer(), Favorites(), mcp_push=lambda p, b, kit=None: PushResult(False, "Couldn't reach Ableton."))
     qtbot.addWidget(w); w.start(); qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
     w.generate_btn.click(); w.push_btn.click()
     assert "reach ableton" in w.status_label.text().lower()
@@ -380,3 +382,18 @@ def test_saved_kit_is_applied_to_player_on_launch(qtbot, tmp_path):
     s = Settings(library_paths=[library(tmp_path)], kit={"kick": {"pitch": 3}})
     w = MainWindow(Engine(s, train_kwargs=FAST), player, Favorites()); qtbot.addWidget(w)
     assert player.kit["kick"].pitch == 3
+
+
+def test_level_control_feeds_sender_and_saved_midi(qtbot, tmp_path, monkeypatch):
+    import mido
+    player = FakePlayer(); w, sender = sender_window(qtbot, tmp_path, player)
+    d = kit_dialog(w); qtbot.addWidget(d)
+    assert all(r.level.value() == 100 for r in d.rows.values())
+    d.rows["kick"].level.setValue(45)
+    assert sender.kit["kick"].level == 45 and player.kit["kick"].level == 45
+    w.generate_btn.click()
+    out = tmp_path / "beat.mid"
+    monkeypatch.setattr(w, "ask_save_path", lambda: out)
+    w.save_btn.click()
+    vel = {m.velocity for t in mido.MidiFile(out).tracks for m in t if m.type == "note_on" and m.velocity and m.note == 36}
+    assert vel == {45}

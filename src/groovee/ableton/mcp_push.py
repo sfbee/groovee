@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from ..data.tokens import Pattern
 from ..drums.vocab import BIT_TO_NOTE, N_PIECES, STEPS_PER_BAR
+from ..kit import Kit, velocities
 
 DEFAULT_PORT = 9877
 
@@ -38,10 +39,11 @@ def _call(sock: socket.socket, type_: str, params: dict | None = None) -> dict:
 
 def push_pattern(pattern: Pattern, bpm: int, track_name: str = "Groovee Drums", *, host: str = "127.0.0.1",
                  port: int = DEFAULT_PORT, set_tempo: bool = False, fire: bool = True,
-                 timeout: float = 5.0) -> PushResult:
+                 timeout: float = 5.0, kit: Kit | None = None) -> PushResult:
     """Create a MIDI track + clip in the running Ableton session via the AbletonMCP remote script."""
+    vel = velocities(kit)
     notes = [
-        {"pitch": BIT_TO_NOTE[b], "start_time": i * 0.25, "duration": 0.2, "velocity": 100}
+        {"pitch": BIT_TO_NOTE[b], "start_time": i * 0.25, "duration": 0.2, "velocity": vel[b]}
         for i, mask in enumerate(m for bar in pattern for m in bar)
         for b in range(N_PIECES) if mask & (1 << b)
     ]

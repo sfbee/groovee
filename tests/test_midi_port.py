@@ -87,3 +87,16 @@ def test_tempo_change_takes_effect_within_the_loop():
     last = clock_times[-12:]
     gaps = sorted(b - a for a, b in zip(last, last[1:]))
     assert gaps[len(gaps) // 2] < 0.015      # 240 BPM clock = 10.4 ms; 120 BPM would be 20.8 ms
+
+
+def test_kit_levels_set_note_velocity_and_change_live():
+    from groovee.kit import PieceKit, default_kit
+    out = FakeOut(); s = MidiPortSender(out_factory=lambda: out); s.open()
+    k = default_kit(); k["kick"] = PieceKit(level=40)
+    s.set_kit(k); s.send_loop(P, 260); time.sleep(0.3)
+    kicks = [m for m in out.sent if m[0] == 0x99 and m[1] == 36]
+    assert kicks and all(m[2] == 40 for m in kicks)
+    k2 = default_kit(); k2["kick"] = PieceKit(level=110)
+    s.set_kit(k2); n = len(out.sent); time.sleep(0.8); s.stop()
+    later = [m for m in out.sent[n:] if m[0] == 0x99 and m[1] == 36]
+    assert later and all(m[2] == 110 for m in later)

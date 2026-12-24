@@ -48,8 +48,8 @@ class Favorites:
         if len(kept) != len(items):
             self._write(kept)
 
-    def midi_path(self, fid: str) -> Path:
+    def midi_path(self, fid: str, kit=None) -> Path:
         fav = next(f for f in self.list() if f.id == fid)
         safe = re.sub(r"[^\w\- ]", "", fav.label).strip() or "groove"
         d = app_support_dir() / "favorites-midi"
-        return pattern_to_midi(fav.pattern, fav.bpm, d / f"{safe}-{fid}.mid")
+        return pattern_to_midi(fav.pattern, fav.bpm, d / f"{safe}-{fid}.mid", kit=kit)

@@ -97,3 +97,12 @@ def test_set_live_tempo_sends_tempo_command(fake):
 def test_set_live_tempo_unreachable_returns_failed_result():
     from groovee.ableton.mcp_push import set_live_tempo
     assert not set_live_tempo(172, port=1, timeout=0.5).ok
+
+
+def test_kit_levels_become_clip_note_velocities(fake):
+    from groovee.kit import PieceKit, default_kit
+    k = default_kit(); k["kick"] = PieceKit(level=64)
+    push_pattern(P, 180, port=fake.port, kit=k)
+    notes = next(c for c in fake.commands if c["type"] == "add_notes_to_clip")["params"]["notes"]
+    assert {n["velocity"] for n in notes if n["pitch"] == 36} == {64}
+    assert {n["velocity"] for n in notes if n["pitch"] == 38} == {100}

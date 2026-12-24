@@ -9,6 +9,7 @@ class PieceKit:
     pitch: int = 0          # semitones, -12..12
     attack_ms: int = 0      # fade-in, 0..50
     decay: float = 1.0      # length multiplier, 0.25..3.0
+    level: int = 100        # note velocity 1..127 (also scales Groovee's own loudness)
 
 
 Kit = dict[str, PieceKit]
@@ -36,14 +37,21 @@ def kit_from_dict(d: dict | None) -> Kit:
             _clamp(raw.get("pitch", base.pitch), -12, 12, int),
             _clamp(raw.get("attack_ms", base.attack_ms), 0, 50, int),
             _clamp(raw.get("decay", base.decay), 0.25, 3.0, float),
+            _clamp(raw.get("level", base.level), 1, 127, int),
         )
     return kit
 
 
 def kit_to_dict(kit: Kit) -> dict:
-    return {n: {"enabled": p.enabled, "pitch": p.pitch, "attack_ms": p.attack_ms, "decay": p.decay}
+    return {n: {"enabled": p.enabled, "pitch": p.pitch, "attack_ms": p.attack_ms, "decay": p.decay, "level": p.level}
             for n, p in kit.items()}
 
 
 def disabled_mask(kit: Kit) -> int:
     return sum(1 << bit for bit, name in enumerate(PIECES) if not kit[name].enabled)
+
+
+def velocities(kit: Kit | None) -> dict[int, int]:
+    """Note velocity per piece bit; 100 for everything when there is no kit."""
+    kit = kit or default_kit()
+    return {bit: kit[name].level for bit, name in enumerate(PIECES)}

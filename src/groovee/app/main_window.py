@@ -54,21 +54,22 @@ class DragHandle(QLabel):
         if self._w.current is None or not (e.buttons() & Qt.LeftButton):
             return
         pattern, bpm = self._w.current
-        path = pattern_to_midi(pattern, bpm, app_support_dir() / "drag" / "groovee-beat.mid")
+        path = pattern_to_midi(pattern, bpm, app_support_dir() / "drag" / "groovee-beat.mid", kit=self._w.current_kit())
         mime = QMimeData(); mime.setUrls([QUrl.fromLocalFile(str(path))])
         drag = QDrag(self); drag.setMimeData(mime); drag.exec(Qt.CopyAction)
 
 
 class FavoritesList(QListWidget):
-    def __init__(self, favorites: Favorites):
+    def __init__(self, favorites: Favorites, kit_provider=lambda: None):
         super().__init__()
         self.favorites = favorites
+        self.kit_provider = kit_provider
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragOnly)
 
     def mimeData(self, items):
         mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(self.favorites.midi_path(i.data(Qt.UserRole)))) for i in items])
+        mime.setUrls([QUrl.fromLocalFile(str(self.favorites.midi_path(i.data(Qt.UserRole), kit=self.kit_provider()))) for i in items])
         return mime
 
 
@@ -82,6 +83,7 @@ class KitRow:
         self.pitch = QSpinBox(); self.pitch.setRange(-12, 12); self.pitch.setSuffix(" st")
         self.attack = QSpinBox(); self.attack.setRange(0, 50); self.attack.setSuffix(" ms")
         self.length = QSpinBox(); self.length.setRange(25, 300); self.length.setSuffix(" %"); self.length.setValue(100)
+        self.level = QSpinBox(); self.level.setRange(1, 127); self.level.setValue(100)
 
 
 class KitDialog(QDialog):
@@ -92,19 +94,20 @@ class KitDialog(QDialog):
         self.w = window
         self.setWindowTitle("Kit")
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("Tick the drums you want in the beats. Pitch, attack and length shape "
-                             "Groovee's own sound only; plugins in Ableton use their own."))
+        lay.addWidget(QLabel("Tick the drums you want in the beats. Level is how hard each drum is hit, "
+                             "so it also changes plugins in Ableton. Pitch, attack and length shape "
+                             "Groovee's own sound only."))
         grid = QGridLayout(); lay.addLayout(grid)
-        for c, head in enumerate(("Use", "Drum", "Pitch", "Attack", "Length")):
+        for c, head in enumerate(("Use", "Drum", "Level", "Pitch", "Attack", "Length")):
             grid.addWidget(QLabel(f"<b>{head}</b>"), 0, c)
         self.rows: dict[str, KitRow] = {}
         kit = kit_from_dict(window.engine.settings.kit)
         for r, (name, label) in enumerate(PIECE_LABELS.items(), start=1):
             row = KitRow(); self.rows[name] = row
             self._load(row, kit[name])
-            for c, wdg in enumerate((row.enabled, QLabel(label), row.pitch, row.attack, row.length)):
+            for c, wdg in enumerate((row.enabled, QLabel(label), row.level, row.pitch, row.attack, row.length)):
                 grid.addWidget(wdg, r, c)
-            for sig in (row.enabled.toggled, row.pitch.valueChanged, row.attack.valueChanged, row.length.valueChanged):
+            for sig in (row.enabled.toggled, row.level.valueChanged, row.pitch.valueChanged, row.attack.valueChanged, row.length.valueChanged):
                 sig.connect(self._changed)
         self.reset_btn = QPushButton("Reset kit"); self.reset_btn.clicked.connect(self.reset)
         lay.addWidget(self.reset_btn)
@@ -112,12 +115,13 @@ class KitDialog(QDialog):
     @staticmethod
     def _load(row: KitRow, p):
         row.enabled.setChecked(p.enabled); row.pitch.setValue(p.pitch)
-        row.attack.setValue(p.attack_ms); row.length.setValue(round(p.decay * 100))
+        row.attack.setValue(p.attack_ms); row.length.setValue(round(p.decay * 100)); row.level.setValue(p.level)
 
     def _changed(self, *_):
         self.w.engine.settings.kit = {
             n: {"enabled": r.enabled.isChecked(), "pitch": r.pitch.value(),
-                "attack_ms": r.attack.value(), "decay": r.length.value() / 100}
+                "attack_ms": r.attack.value(), "decay": r.length.value() / 100,
+                "level": r.level.value()}
             for n, r in self.rows.items()}
         self.w.save_settings(); self.w.apply_kit()
 
@@ -253,7 +257,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(DragHandle(self))
 
         lay.addWidget(QLabel("<b>Favorites</b> (drag one into Ableton)"))
-        self.favorites_list = FavoritesList(favorites); self.favorites_list.setMaximumHeight(110)
+        self.favorites_list = FavoritesList(favorites, self.current_kit); self.favorites_list.setMaximumHeight(110)
         self.favorites_list.itemDoubleClicked.connect(self.play_favorite)
         lay.addWidget(self.favorites_list)
         rm = QPushButton("Remove favorite"); rm.clicked.connect(self.remove_favorite); lay.addWidget(rm)
@@ -399,8 +403,13 @@ class MainWindow(QMainWindow):
         self.engine.settings.enable_ableton_mcp = on
         self.save_settings(); self._refresh_send_button()
 
+    def current_kit(self):
+        return kit_from_dict(self.engine.settings.kit)
+
     def apply_kit(self, restart: bool = True):
-        self.player.set_kit(kit_from_dict(self.engine.settings.kit))
+        self.player.set_kit(self.current_kit())
+        if self.midi_sender is not None:
+            self.midi_sender.set_kit(self.current_kit())
         if restart and self.current is not None and self.sound_cb.isChecked():
             self.player.start(*self.current)  # replay so the change is audible straight away
 
@@ -477,7 +486,7 @@ class MainWindow(QMainWindow):
             return
         path = self.ask_save_path()
         if path:
-            pattern_to_midi(*self.current[:1], self.current[1], path)
+            pattern_to_midi(self.current[0], self.current[1], path, kit=self.current_kit())
             self.say(f"Saved {path.name}.")
 
     def send_to_ableton(self):
@@ -491,7 +500,7 @@ class MainWindow(QMainWindow):
     def push_clip(self):
         if self.current is None:
             return
-        self.say(self.mcp_push(*self.current).message)
+        self.say(self.mcp_push(*self.current, kit=self.current_kit()).message)
 
     def closeEvent(self, e):
         self._retrain_requested = False

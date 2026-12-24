@@ -28,7 +28,7 @@ def render(pattern: Pattern, bpm: int, sample_rate: int = SR, kit: Kit | None = 
         for bit, name in enumerate(PIECES):
             if mask & (1 << bit):
                 k = kit[name]
-                s = render_piece(name, k.pitch, k.attack_ms, k.decay) * _GAIN[name]
+                s = render_piece(name, k.pitch, k.attack_ms, k.decay) * _GAIN[name] * (k.level / 100.0)
                 idx = (start + np.arange(len(s))) % total
                 np.add.at(out, idx, s)
     return np.clip(out, -1.0, 1.0)

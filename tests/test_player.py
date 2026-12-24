@@ -47,3 +47,10 @@ def test_render_uses_kit_settings():
     from groovee.kit import PieceKit, default_kit
     k = default_kit(); k["kick"] = PieceKit(True, -12, 0, 1.0)
     assert not np.array_equal(P.render(only_kick(), 120), P.render(only_kick(), 120, kit=k))
+
+
+def test_level_scales_built_in_loudness():
+    from groovee.kit import PieceKit, default_kit
+    quiet = default_kit(); quiet["kick"] = PieceKit(level=50)
+    loud = P.render(only_kick(), 120); soft = P.render(only_kick(), 120, kit=quiet)
+    assert 0.4 < np.abs(soft).max() / np.abs(loud).max() < 0.6
