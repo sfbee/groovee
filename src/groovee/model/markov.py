@@ -1,3 +1,4 @@
+import math
 import random
 from collections import Counter, defaultdict
 
@@ -29,6 +30,18 @@ class MarkovModel:
 
     def n_bars(self, artist: str | None) -> int:
         return self._bars[artist] if artist is not None else sum(self._bars.values())
+
+    def step_logprob(self, artist: str | None, pos: int, p1: int, p2: int, mask: int) -> float:
+        """Smoothed log-probability of `mask` at this step, using the same back-off chain as sampling."""
+        for key in (
+            (artist, pos, p1, p2), (artist, pos, p1), (None, pos, p1, p2),
+            (None, pos, p1), (artist, pos), (None, pos),
+        ):
+            c = self._t.get(key)
+            if c:
+                total = sum(c.values())
+                return math.log((c.get(mask, 0) + 0.01) / (total + 0.01 * 128))
+        return math.log(1 / 128)
 
     def _choose(self, artist, pos, p1, p2, rng, forbid):
         for key in (
