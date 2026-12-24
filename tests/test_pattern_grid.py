@@ -77,11 +77,27 @@ def test_dragging_starting_on_a_note_erases_what_it_crosses(qtbot):
     assert [g.pattern[0][s] for s in range(16)] == [4, 4, 0, 0, 0, 0, 0, 4] + [4] * 8
 
 
-def test_drag_stays_on_the_row_it_started_in(qtbot):
+def test_dragging_straight_down_paints_the_same_step_in_every_row_crossed(qtbot):
     g = grid(qtbot)
-    drag(qtbot, g, g.cell_rect(2, 0, 1).center(), g.cell_rect(5, 0, 5).center())
-    assert not any(g.pattern[0][s] & (1 << 5) for s in range(16))
-    assert g.pattern[0][3] & 4
+    drag(qtbot, g, g.cell_rect(2, 0, 3).center(), g.cell_rect(5, 0, 3).center())
+    assert all(g.pattern[0][3] & (1 << bit) for bit in (2, 3, 4, 5))
+    assert not g.pattern[0][3] & (1 << 6) and not g.pattern[0][2] & (1 << 3)
+
+
+def test_dragging_diagonally_paints_a_connected_line_across_rows(qtbot):
+    g = grid(qtbot)
+    drag(qtbot, g, g.cell_rect(2, 0, 2).center(), g.cell_rect(5, 0, 8).center())
+    on = {(bit, s) for bit in range(2, 6) for s in range(16) if g.pattern[0][s] & (1 << bit)}
+    assert (2, 2) in on and (5, 8) in on
+    assert {bit for bit, _ in on} == {2, 3, 4, 5}
+
+
+def test_dragging_up_erases_notes_in_rows_above(qtbot):
+    full = tuple([0b1111111] * 16)
+    g = grid(qtbot, (full, full))
+    drag(qtbot, g, g.cell_rect(4, 0, 5).center(), g.cell_rect(1, 0, 5).center())
+    assert all(not g.pattern[0][5] & (1 << bit) for bit in (1, 2, 3, 4))
+    assert g.pattern[0][5] & 1 and g.pattern[0][5] & (1 << 5)
 
 
 def test_drag_continues_into_the_next_bar(qtbot):

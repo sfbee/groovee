@@ -22,7 +22,7 @@ class PatternGrid(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pattern: Pattern | None = None
-        self._drag = None  # (piece bit, on/off being painted, last cell index)
+        self._drag = None  # (on/off being painted, last piece bit, last cell index)
         self._dirty = False
         self.setMinimumHeight(ROW_H * len(PIECES) + 8)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -66,6 +66,10 @@ class PatternGrid(QWidget):
         n = len(self.pattern) * 16
         return min(range(n), key=lambda i: abs(self.cell_rect(bit, i // 16, i % 16).center().x() - x))
 
+    @staticmethod
+    def _nearest_row(y: float) -> int:
+        return min(len(PIECES) - 1, max(0, int((y - 4) // ROW_H)))
+
     def _set(self, bit: int, index: int, on: bool):
         bar, step = divmod(index, 16)
         mask = self.pattern[bar][step]
@@ -85,19 +89,20 @@ class PatternGrid(QWidget):
             return
         bit, bar, step = hit
         value = not self.pattern[bar][step] & (1 << bit)
-        self._drag = (bit, value, bar * 16 + step)
+        self._drag = (value, bit, bar * 16 + step)
         self._dirty = False
         self._set(bit, bar * 16 + step, value)
 
     def mouseMoveEvent(self, e):
         if self._drag is None or not self.pattern:
             return
-        bit, value, last = self._drag
+        value, last_bit, last_idx = self._drag
+        bit = self._nearest_row(e.position().y())
         idx = self._nearest_index(bit, e.position().x())
-        step = 1 if idx >= last else -1
-        for i in range(last + step, idx + step, step):
-            self._set(bit, i, value)
-        self._drag = (bit, value, idx)
+        n = max(abs(idx - last_idx), abs(bit - last_bit))
+        for k in range(1, n + 1):  # walk the straight line from the last cell so fast drags leave no gaps
+            self._set(last_bit + round((bit - last_bit) * k / n), last_idx + round((idx - last_idx) * k / n), value)
+        self._drag = (value, bit, idx)
 
     def mouseReleaseEvent(self, e):
         if self._drag is None:
