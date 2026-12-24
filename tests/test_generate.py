@@ -1,0 +1,147 @@
+import itertools
+import time
+from pathlib import Path
+
+import pytest
+
+from groovee.data.dataset import DatasetBundle, Example
+from groovee.data.tokens import Vocab
+from groovee.drums.vocab import KICK_BIT, SNARE_BIT, TOM_BIT
+from groovee.model import generate as G
+from groovee.model.markov import MarkovModel
+from groovee.model.train import train
+
+K, S, H = 1, 2, 4
+
+
+def groove(hat_every, ghost_steps=()):
+    b = [0] * 16
+    for i in range(0, 16, hat_every):
+        b[i] |= H
+    b[0] |= K; b[8] |= K; b[4] |= S; b[12] |= S
+    for g in ghost_steps:
+        b[g] |= K
+    return tuple(b)
+
+
+def variants(hat_every):
+    out = []
+    for r in range(0, 4):
+        for combo in itertools.combinations((2, 6, 10, 14), r):
+            out.append((groove(hat_every, combo),))
+    return out
+
+
+A_PATS, B_PATS = variants(2), variants(4)  # A = 8th hats, B = quarter hats
+
+
+@pytest.fixture(scope="module")
+def world():
+    vocab = Vocab.build(["A", "B"], ["g"])
+    ex = [Example("A", "g", p, Path("a")) for p in A_PATS * 6] + [Example("B", "g", p, Path("b")) for p in B_PATS * 6]
+    tm = train(DatasetBundle(train=ex, val=ex[::7]), vocab, lambda f: None, device="cpu",
+               max_epochs=25, d_model=48, n_layers=2, n_heads=2, batch_size=32)
+    mk = MarkovModel(); mk.fit({"A": A_PATS, "B": B_PATS})
+    train_set = set(A_PATS) | set(B_PATS)
+    return tm, mk, train_set
+
+
+@pytest.fixture(autouse=True)
+def small_threshold(monkeypatch):
+    monkeypatch.setattr(G, "MIN_ARTIST_BARS", 5)
+
+
+def opts(**kw):
+    base = dict(artist="A", genre="g", bars=1, allow_fills=False, allow_toms=False, allow_open_hats=True, seed=0)
+    base.update(kw)
+    return G.GenerationOptions(**base)
+
+
+def test_no_toms_when_not_allowed(world):
+    tm, mk, ts = world
+    for seed in range(60):
+        r = G.generate(tm, mk, opts(seed=seed, bars=2), ts)
+        assert all(not (m & TOM_BIT) for b in r.pattern for m in b)
+
+
+def test_always_4_4_length(world):
+    tm, mk, ts = world
+    for bars in (1, 2):
+        r = G.generate(tm, mk, opts(bars=bars), ts)
+        assert len(r.pattern) == bars and all(len(b) == 16 for b in r.pattern)
+
+
+def test_backbone_kick_on_one_snare_on_two_and_four(world):
+    tm, mk, ts = world
+    for seed in range(40):
+        p = G.generate(tm, mk, opts(seed=seed, bars=2), ts).pattern
+        assert p[0][0] & KICK_BIT
+        assert all(b[4] & SNARE_BIT and b[12] & SNARE_BIT for b in p)
+
+
+def test_never_returns_training_pattern(world):
+    tm, mk, ts = world
+    for seed in range(40):
+        assert G.generate(tm, mk, opts(seed=seed), ts).pattern not in ts
+
+
+def test_falls_back_to_markov_for_small_artist_with_note(world, monkeypatch):
+    tm, mk, ts = world
+    monkeypatch.setattr(G, "MIN_ARTIST_BARS", 10_000)
+    r = G.generate(tm, mk, opts(), ts)
+    assert r.source == "markov" and r.notes
+
+
+def test_transformer_used_when_artist_has_enough_data(world):
+    tm, mk, ts = world
+    assert G.generate(tm, mk, opts(), ts).source == "transformer"
+
+
+def hats(p):
+    return sum(bin(m & H).count("1") for b in p for m in b)
+
+
+def test_blend_changes_distribution(world):
+    tm, mk, ts = world
+    mean = lambda **kw: sum(hats(G.generate(tm, mk, opts(seed=s, **kw), ts).pattern) for s in range(40)) / 40
+    a, b = mean(), mean(artist="B")
+    mix = mean(blend_artist="B")
+    assert a > b and b < mix < a
+
+
+def test_same_artist_twice_blend_equals_single(world):
+    tm, mk, ts = world
+    for seed in range(5):
+        assert G.generate(tm, mk, opts(seed=seed), ts).pattern == \
+               G.generate(tm, mk, opts(seed=seed, blend_artist="A"), ts).pattern
+
+
+def test_latency_under_2s(world):
+    tm, mk, ts = world
+    t = time.time()
+    G.generate(tm, mk, opts(bars=2), ts)
+    assert time.time() - t < 2
+
+
+def test_fill_option_adds_snare_roll_without_toms(world):
+    tm, mk, ts = world
+    p = G.generate(tm, mk, opts(allow_fills=True), ts).pattern
+    assert all(p[-1][i] & SNARE_BIT for i in (12, 13, 14, 15))
+    assert all(not (m & TOM_BIT) for b in p for m in b)
+
+
+def test_tom_roll_option_adds_toms(world):
+    tm, mk, ts = world
+    p = G.generate(tm, mk, opts(allow_toms=True), ts).pattern
+    assert any(m & TOM_BIT for m in p[-1])
+
+
+def test_untrained_without_baseline_raises(world):
+    _, _, ts = world
+    with pytest.raises(G.NotTrained):
+        G.generate(None, None, opts(), ts)
+
+
+def test_untrained_with_baseline_uses_markov(world):
+    _, mk, ts = world
+    assert G.generate(None, mk, opts(), ts).source == "markov"

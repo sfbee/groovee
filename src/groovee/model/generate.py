@@ -1,0 +1,140 @@
+import random
+from dataclasses import dataclass, field
+
+import torch
+
+from ..data.tokens import BOS, N_MASKS, STEP_BASE, Pattern, decode
+from ..drums.vocab import KICK_BIT, OPEN_HAT_BIT, SNARE_BIT, STEPS_PER_BAR, TOM_BIT
+from .markov import MarkovModel
+from .train import TrainedModel
+
+MIN_ARTIST_BARS = 200
+MAX_TRIES = 20
+_BACKBONE_STEPS = (0, 4, 8, 12)
+
+
+class NotTrained(Exception):
+    """No model or baseline is ready yet."""
+
+
+@dataclass
+class GenerationOptions:
+    artist: str | None = None
+    genre: str | None = None
+    blend_artist: str | None = None
+    blend_genre: str | None = None
+    bars: int = 1
+    allow_fills: bool = False
+    allow_toms: bool = False
+    allow_open_hats: bool = True
+    temperature: float = 0.9
+    seed: int | None = None
+
+
+@dataclass
+class GenerationResult:
+    pattern: Pattern
+    source: str  # "transformer" | "markov"
+    notes: list[str] = field(default_factory=list)
+
+
+def _forbidden(opts: GenerationOptions) -> int:
+    # Tom hits come only from the explicit tom-roll option, never from the sampler.
+    return TOM_BIT | (0 if opts.allow_open_hats else OPEN_HAT_BIT)
+
+
+def _sample_transformer(tm: TrainedModel, opts: GenerationOptions, gen: torch.Generator) -> Pattern:
+    v = tm.vocab
+    prefixes = [[BOS, v.genre_id(opts.genre), v.artist_id(opts.artist)]]
+    if opts.blend_artist or opts.blend_genre:
+        other = [BOS, v.genre_id(opts.blend_genre or opts.genre), v.artist_id(opts.blend_artist or opts.artist)]
+        if other != prefixes[0]:
+            prefixes.append(other)
+    forbid = _forbidden(opts)
+    block = torch.full((v.size,), float("-inf"))
+    for m in range(N_MASKS):
+        if not (m & forbid):
+            block[STEP_BASE + m] = 0.0
+    ids = torch.tensor(prefixes)
+    with torch.no_grad():
+        for _ in range(opts.bars * STEPS_PER_BAR):
+            logp = torch.log_softmax(tm.model(ids)[:, -1, :], dim=-1).mean(0) + block
+            probs = torch.softmax(logp / max(opts.temperature, 1e-3), dim=-1)
+            tok = torch.multinomial(probs, 1, generator=gen).item()
+            ids = torch.cat([ids, torch.full((ids.shape[0], 1), tok)], dim=1)
+    return decode(ids[0].tolist())
+
+
+def _passes(p: Pattern, training: set[Pattern]) -> bool:
+    if not p[0][0] & KICK_BIT:
+        return False
+    for bar in p:
+        if not (bar[4] & SNARE_BIT and bar[12] & SNARE_BIT):
+            return False
+        if sum(1 for m in bar if m) < 4:
+            return False
+    return p not in training
+
+
+def _repair(p: Pattern) -> Pattern:
+    bars = [list(b) for b in p]
+    bars[0][0] |= KICK_BIT
+    for b in bars:
+        b[4] |= SNARE_BIT
+        b[12] |= SNARE_BIT
+    return tuple(tuple(b) for b in bars)
+
+
+def _make_novel(p: Pattern, training: set[Pattern], rng: random.Random, forbid: int) -> Pattern:
+    """Toggle an off-backbone kick/hat until the pattern is not a training copy."""
+    spots = [(bi, s) for bi in range(len(p)) for s in range(STEPS_PER_BAR) if s not in _BACKBONE_STEPS]
+    for _ in range(500):
+        bars = [list(b) for b in p]
+        for _ in range(1 + rng.randrange(3)):
+            bi, s = rng.choice(spots)
+            bars[bi][s] ^= rng.choice((KICK_BIT, 1 << 2))
+        cand = tuple(tuple(m & ~forbid for m in b) for b in bars)
+        if cand not in training:
+            return cand
+    return p
+
+
+def _apply_fill(p: Pattern, allow_toms: bool) -> Pattern:
+    bars = [list(b) for b in p]
+    for s in (13, 14, 15):
+        bars[-1][s] = TOM_BIT if allow_toms else SNARE_BIT
+    return tuple(tuple(b) for b in bars)
+
+
+def generate(trained: TrainedModel | None, markov: MarkovModel | None,
+             opts: GenerationOptions, training_patterns: set[Pattern]) -> GenerationResult:
+    notes: list[str] = []
+    have_baseline = markov is not None and markov.n_bars(None) > 0
+    small = bool(opts.artist) and markov is not None and markov.n_bars(opts.artist) < MIN_ARTIST_BARS
+    if trained is None and not have_baseline:
+        raise NotTrained("Groovee is still learning your library.")
+    use_transformer = trained is not None and not small
+    if trained is None:
+        notes.append("Still learning your library, so this beat uses the quick style model.")
+    elif small:
+        notes.append(f"Not much data for {opts.artist} yet, so this beat uses a simpler style model.")
+    base_seed = opts.seed if opts.seed is not None else random.randrange(2 ** 31)
+    rng = random.Random(base_seed)
+    forbid = _forbidden(opts)
+    pattern = None
+    for attempt in range(MAX_TRIES):
+        if use_transformer:
+            cand = _sample_transformer(trained, opts, torch.Generator().manual_seed(base_seed + attempt))
+        else:
+            cand = markov.sample(opts.artist, opts.bars, rng, allow_toms=False, allow_open_hats=opts.allow_open_hats)
+        pattern = cand
+        if _passes(cand, training_patterns):
+            break
+    else:
+        pattern = _repair(pattern)
+        if pattern in training_patterns:
+            pattern = _make_novel(pattern, training_patterns, rng, forbid)
+            notes.append("Tweaked slightly so it isn't a copy of a song.")
+    if opts.allow_fills or opts.allow_toms:
+        pattern = _apply_fill(pattern, opts.allow_toms)
+    return GenerationResult(pattern, "transformer" if use_transformer else "markov", notes)
