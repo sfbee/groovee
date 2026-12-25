@@ -27,6 +27,8 @@ class Settings:
     play_sound: bool = True
     auto_tempo: bool = True
     kit: dict = field(default_factory=dict)
+    input_device: str = ""   # audio interface the guitar is plugged into ("" = the Mac's default input)
+    input_channel: int = 0   # which input on it, counting from 0
     stemulate_app: str = ""  # where the user keeps Stemulate.app, if not in a standard place
 
 
@@ -50,6 +52,7 @@ def load() -> Settings:
         known = Settings.__dataclass_fields__
         st = Settings(**{k: v for k, v in d.items() if k in known})
         st.bars = min(4, max(1, int(st.bars)))
+        st.input_channel = min(31, max(0, int(st.input_channel)))
         return st
     except Exception:
         f.rename(f.with_name(f"settings.json.bak{int(time.time())}"))

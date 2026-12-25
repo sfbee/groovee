@@ -26,7 +26,9 @@ from .pattern_grid import PatternGrid
 from .theme import accent
 from .stemulate_dialog import StemulateDialog
 from .tab_editor import TabEditor
-from .workers import DescribeWorker, TrainWorker
+from ..audio.recorder import Recorder
+from ..audio.riff import riff_strengths
+from .workers import DescribeWorker, ListenWorker, TrainWorker
 
 NONE_LABEL = "(none)"
 
@@ -156,9 +158,31 @@ class SettingsDialog(QDialog):
         self.mcp_cb.setChecked(window.engine.settings.enable_ableton_mcp)
         self.mcp_cb.toggled.connect(window.set_mcp_enabled)
         lay.addWidget(self.mcp_cb)
+        lay.addWidget(QLabel("<b>Guitar input</b> (for “Listen to my riff”)"))
+        in_row = QHBoxLayout()
+        self.input_combo = QComboBox(); self.input_combo.addItem("")
+        for name in window.recorder.devices():
+            self.input_combo.addItem(name)
+        cur = window.engine.settings.input_device
+        if cur and self.input_combo.findText(cur) < 0:
+            self.input_combo.addItem(cur)
+        self.input_combo.setCurrentText(cur)
+        self.input_combo.setToolTip("Blank means the Mac's default input.")
+        self.channel_spin = QSpinBox(); self.channel_spin.setRange(1, 32)
+        self.channel_spin.setValue(window.engine.settings.input_channel + 1)
+        in_row.addWidget(self.input_combo, 1); in_row.addWidget(QLabel("input")); in_row.addWidget(self.channel_spin)
+        lay.addLayout(in_row)
+        self.input_combo.currentTextChanged.connect(self._input_changed)
+        self.channel_spin.valueChanged.connect(self._input_changed)
         retrain = QPushButton("Re-learn now"); retrain.clicked.connect(window.start_training)
         lay.addWidget(retrain)
         self.refresh()
+
+    def _input_changed(self, *_):
+        st = self.w.engine.settings
+        st.input_device = self.input_combo.currentText()
+        st.input_channel = self.channel_spin.value() - 1
+        self.w.save_settings()
 
     def refresh(self):
         self.folders.clear()
@@ -182,8 +206,10 @@ class SettingsDialog(QDialog):
 
 class MainWindow(QMainWindow):
     def __init__(self, engine: Engine, player, favorites: Favorites, midi_sender=None, mcp_push=push_pattern,
-                 mcp_tempo=set_live_tempo, describer=describe, describe_available=None):
+                 mcp_tempo=set_live_tempo, describer=describe, describe_available=None, recorder=None):
         super().__init__()
+        self.recorder = recorder if recorder is not None else Recorder()
+        self._listen_worker = None
         self.describer = describer
         self._describe_worker = None
         self._tab_editor = None
@@ -262,7 +288,14 @@ class MainWindow(QMainWindow):
 
         self.generate_btn = QPushButton("▶  GENERATE"); self.generate_btn.setObjectName("generate")
         self.generate_btn.setEnabled(False); self.generate_btn.clicked.connect(self.generate)
-        lay.addWidget(self.generate_btn)
+        gen_row = QHBoxLayout(); gen_row.addWidget(self.generate_btn, 1)
+        self.listen_btn = accent(QPushButton("🎸 Listen to my riff"), "pink")
+        self.listen_btn.setObjectName("listen"); self.listen_btn.setMinimumHeight(self.generate_btn.sizeHint().height())
+        self.listen_btn.setToolTip("Count in one bar, then play your riff into the audio interface. "
+                                   "Groovee writes drums that lock to it. Uses the Bars and Tempo above.")
+        self.listen_btn.setEnabled(False); self.listen_btn.clicked.connect(self.listen_to_riff)
+        gen_row.addWidget(self.listen_btn)
+        lay.addLayout(gen_row)
 
         self.busy_row = QWidget(); busy_lay = QHBoxLayout(self.busy_row); busy_lay.setContentsMargins(0, 0, 0, 0)
         self.spinner = DrumSpinner(72)
@@ -421,7 +454,7 @@ class MainWindow(QMainWindow):
             self._retrain_requested = True  # run again once the current pass finishes
             return
         self._retrain_requested = False
-        self.generate_btn.setEnabled(False)
+        self.generate_btn.setEnabled(False); self.listen_btn.setEnabled(False)
         self.say("Learning your drummers…")
         self.progress_bar.setValue(0); self._busy_on("train", "Learning your drummers…", progress=True)
         self._worker = TrainWorker(self.engine)
@@ -451,6 +484,7 @@ class MainWindow(QMainWindow):
         warn = f" ({len(self.engine.warnings)} folder problem(s): {self.engine.warnings[0]})" if self.engine.warnings else ""
         self.say(self.engine.message + warn)
         self.generate_btn.setEnabled(self.engine.can_generate and bool(styles))
+        self.listen_btn.setEnabled(self.generate_btn.isEnabled() and self._listen_worker is None)
 
     def add_library_folder(self, folder: Path | None):
         if folder is None or folder in self.engine.settings.library_paths:
@@ -542,33 +576,77 @@ class MainWindow(QMainWindow):
             self.say(self.status_label.text() + " Drums off: " + ", ".join(req.drums_off) + " (see Kit…).")
 
     # -- generating ----------------------------------------------------
-    def generate(self):
+    def _options(self):
         style = self.style_combo.currentText() or None
         blend = self.blend_combo.currentText()
-        opts = self.engine.make_options(
+        return self.engine.make_options(
             style, None if blend in ("", NONE_LABEL) else blend, bars=int(self.bars_combo.currentText()),
             allow_fills=self.fills_cb.isChecked(), allow_toms=self.toms_cb.isChecked(),
             allow_open_hats=self.hats_cb.isChecked(), tom_groove=self.tom_groove_cb.isChecked())
+
+    def generate(self):
         try:
-            result = self.engine.generate(opts)
+            result = self.engine.generate(self._options())
         except NotTrained:
             self.say("Still learning your drummers. Try again in a moment.")
             return
+        self._present(result)
+
+    def _present(self, result, riff=None, prefix: str = ""):
         bpm = self.bpm_spin.value()
         self.current = (result.pattern, bpm)
         self.pattern_grid.set_pattern(result.pattern)
+        self.pattern_grid.set_riff(riff)
         for b in (self.keep_btn, self.save_btn):
             b.setEnabled(True)
         note = " ".join(result.notes)
         if not self.sound_cb.isChecked():
-            self.say(("Groovee sound is off; listen in Ableton. " + note).strip())
+            self.say((prefix + "Groovee sound is off; listen in Ableton. " + note).strip())
         elif self.player.start(result.pattern, bpm):
-            self.say(("Playing. " + note).strip())
+            self.say((prefix + "Playing. " + note).strip())
         else:
-            self.say("No audio output found, but you can still save the beat as a .mid. " + note)
+            self.say(prefix + "No audio output found, but you can still save the beat as a .mid. " + note)
         if self.midi_sender is not None and self.midi_sender.active:
             self.midi_sender.send_loop(result.pattern, bpm)
         self._refresh_send_button()
+
+    # -- listen to a guitar riff ---------------------------------------
+    def listen_to_riff(self):
+        if self._listen_worker is not None or not self.engine.can_generate:
+            return
+        st = self.engine.settings
+        self.player.stop()  # so the drums don't bleed into the take
+        self.listen_btn.setEnabled(False)
+        bars = int(self.bars_combo.currentText())
+        self.say("Get ready: one bar of clicks, then play your riff.")
+        self._busy_on("listen", "Listening…")
+        w = self._listen_worker = ListenWorker(self.recorder, self.bpm_spin.value(), bars,
+                                               st.input_device, st.input_channel, self)
+        w.done.connect(self._listen_done); w.failed.connect(self._listen_failed)
+        w.finished.connect(self._listen_finished)
+        w.start()
+
+    def _listen_finished(self):
+        self._listen_worker = None
+        self._busy_off("listen")
+        self.listen_btn.setEnabled(self.engine.can_generate)
+
+    def _listen_failed(self, message: str):
+        self.say(message)
+
+    def _listen_done(self, onsets, start_s: float):
+        bars = int(self.bars_combo.currentText())
+        riff = riff_strengths(onsets, self.bpm_spin.value(), bars, start=start_s)
+        if sum(1 for v in riff if v > 0) < 2:
+            self.say("Didn't hear a riff. Check the input in Settings, turn the guitar up, and try again.")
+            return
+        try:
+            result = self.engine.generate_for_riff(self._options(), riff)
+        except NotTrained:
+            self.say("Still learning your drummers. Try again in a moment.")
+            return
+        heard = sum(1 for v in riff if v > 0)
+        self._present(result, riff, prefix=f"Heard {heard} notes. ")
 
     def _undo_key(self, redo: bool):
         """⌘Z undoes typing while the Describe box has focus, otherwise it undoes a pattern edit."""
@@ -651,6 +729,9 @@ class MainWindow(QMainWindow):
                 self._worker.terminate(); self._worker.wait()
         if self._tab_editor is not None:
             self._tab_editor.close()
+        lw = self._listen_worker
+        if lw is not None and lw.isRunning() and not lw.wait(15000):
+            lw.terminate(); lw.wait()
         dw = self._describe_worker
         if dw is not None and dw.isRunning() and not dw.wait(2000):
             dw.terminate(); dw.wait()

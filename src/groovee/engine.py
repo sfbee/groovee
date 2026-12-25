@@ -1,4 +1,6 @@
+import random
 import threading
+from dataclasses import replace
 from collections import defaultdict, deque
 from statistics import median
 from typing import Callable
@@ -10,6 +12,7 @@ from .data.tokens import Pattern, Vocab
 from .library.scanner import ScanResult, Song, scan
 from .model import train as train_mod
 from .model.evaluate import fit_markov
+from .model.fit import riff_fit
 from .model.generate import GenerationOptions, GenerationResult, NotTrained, generate
 from .model.markov import MarkovModel
 from .model.train import library_fingerprint, train
@@ -148,3 +151,22 @@ class Engine:
         result = generate(self._trained, self._markov, opts, self._training_patterns | set(self._recent))
         self._recent.append(result.pattern)
         return result
+
+    def generate_for_riff(self, opts: GenerationOptions, riff: tuple[float, ...], candidates: int = 24) -> GenerationResult:
+        """Write several beats in the chosen style and keep the one whose kick locks best to the guitar riff.
+        The riff's length sets the number of bars."""
+        if not self.can_generate:
+            raise NotTrained("Groovee is still learning your library.")
+        bars = max(1, min(4, len(riff) // 16))
+        riff = tuple(riff[: bars * 16])
+        base = opts.seed if opts.seed is not None else random.randrange(2 ** 31)
+        avoid = self._training_patterns | set(self._recent)
+        best = None
+        for i in range(candidates):
+            res = generate(self._trained, self._markov, replace(opts, bars=bars, seed=base + i * 7919), avoid)
+            score = riff_fit(res.pattern, riff)
+            if best is None or score > best[0]:
+                best = (score, res)
+        result = best[1]
+        self._recent.append(result.pattern)
+        return GenerationResult(result.pattern, result.source, list(result.notes) + ["Matched to your riff."])

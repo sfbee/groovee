@@ -19,6 +19,7 @@ Built for macOS, and intended for apple silicon only.
 - **Tom groove:** the toms carry the pulse instead of the hats.
 - **Kit controls:** switch drums on or off and set how hard each is hit.
 - **Describe** (optional): type a request in plain English and Claude picks the settings.
+- **Listen to my riff:** play guitar into your audio interface and Groovee writes drums in the chosen style that lock to it.
 - **Ableton:** a virtual MIDI port, MIDI clock sync, drag-and-drop `.mid`, or an optional clip push via AbletonMCP.
 - **Song → MIDI:** a guided hand-off to Stemulate, which transcribes drum MIDI from your own recordings into your library.
 - **Tab editor:** a point-and-click editor for drum tabs of up to 64 bars, with live text tab, playback, MIDI and text export, and one-click adding to your library.
@@ -72,6 +73,15 @@ slow Weezer, 100 BPM, no crash
 ```
 
 Claude only chooses the settings (style, tempo, bars, fills, kit). The trained model still writes the beat.
+
+**Listen to my riff**
+
+1. Plug the guitar into your audio interface. In **Settings → Guitar input**, pick the interface and the input number (the first time, macOS asks to let Groovee use the microphone).
+2. Set the **Tempo** and **Bars** (1 to 4), pick a style, and press **🎸 Listen to my riff**.
+3. Groovee clicks one bar to count you in, then records your riff for the number of bars you chose. Keep the drums quiet or wear headphones.
+4. The notes it heard show in a **guitar** row above the drums. Groovee writes many beats in the chosen style and keeps the one whose kick locks best to your guitar. Edit it like any other beat.
+
+It listens for the rhythm of your playing (where the notes start), not the pitches, so single-note and palm-muted riffs work best.
 
 **Use it with Ableton Live**
 

@@ -625,3 +625,118 @@ def test_busy_row_hides_if_learning_fails(qtbot, tmp_path):
     w.show(); w.start()
     qtbot.waitUntil(lambda: "went wrong" in w.status_label.text(), timeout=20000)
     assert w.busy_row.isHidden()
+
+
+# -- listening to a guitar riff ------------------------------------------------
+from groovee.app.main_window import SettingsDialog  # noqa: E402
+from groovee.audio.recorder import RecordError  # noqa: E402
+from test_riff import SR as RSR, pluck, step_times  # noqa: E402
+
+RIFF_STEPS = [0, 3, 6, 8, 10, 14]
+
+
+class FakeRecorder:
+    def __init__(self, steps=RIFF_STEPS, error=None, silent=False):
+        self.steps, self.error, self.silent, self.calls = steps, error, silent, []
+
+    def devices(self):
+        return ["Scarlett 2i2", "MacBook Microphone"]
+
+    def record(self, bpm, bars, device="", channel=0, count_in_bars=1, click=True, on_progress=None, sr=RSR):
+        self.calls.append(dict(bpm=bpm, bars=bars, device=device, channel=channel, count_in_bars=count_in_bars))
+        if self.error:
+            raise RecordError(self.error)
+        total = (count_in_bars + bars) * 4 * 60 / bpm
+        if self.silent:
+            import numpy as np
+            return np.zeros(int(total * sr), dtype="float32")
+        return pluck(step_times(self.steps, bpm, start=count_in_bars * 4 * 60 / bpm), total)
+
+
+def listening_window(qtbot, tmp_path, recorder, player=None):
+    s = Settings(library_paths=[library(tmp_path)], input_device="Scarlett 2i2", input_channel=1)
+    eng = Engine(s, train_kwargs=FAST)
+    w = MainWindow(eng, player or FakePlayer(), Favorites(), recorder=recorder)
+    qtbot.addWidget(w)
+    w.start()
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    w.auto_tempo_cb.setChecked(False); w.bpm_spin.setValue(120)
+    return w
+
+
+def test_listen_button_records_with_the_chosen_input_and_shows_what_it_heard(qtbot, tmp_path):
+    rec, player = FakeRecorder(), FakePlayer()
+    w = listening_window(qtbot, tmp_path, rec, player)
+    w.listen_btn.click()
+    qtbot.waitUntil(lambda: w.current is not None and w.pattern_grid.riff is not None, timeout=60000)
+    assert rec.calls == [dict(bpm=120, bars=1, device="Scarlett 2i2", channel=1, count_in_bars=1)]
+    assert {i for i, v in enumerate(w.pattern_grid.riff) if v > 0} == set(RIFF_STEPS)
+    pattern, bpm = w.current
+    assert len(pattern) == 1 and bpm == 120 and player.calls[-1][0] == pattern
+    assert "riff" in w.status_label.text().lower()
+
+
+def test_the_drums_stop_before_listening_so_they_dont_bleed_into_the_take(qtbot, tmp_path):
+    player = FakePlayer()
+    w = listening_window(qtbot, tmp_path, FakeRecorder(), player)
+    w.generate_btn.click()
+    w.listen_btn.click()
+    assert "stop" in player.calls
+    qtbot.waitUntil(lambda: w.pattern_grid.riff is not None, timeout=60000)
+
+
+def test_the_riff_follows_the_bars_setting(qtbot, tmp_path):
+    rec = FakeRecorder(steps=RIFF_STEPS + [16, 19, 22, 24])
+    w = listening_window(qtbot, tmp_path, rec)
+    w.bars_combo.setCurrentText("2")
+    w.listen_btn.click()
+    qtbot.waitUntil(lambda: w.pattern_grid.riff is not None, timeout=60000)
+    assert rec.calls[0]["bars"] == 2 and len(w.current[0]) == 2 and len(w.pattern_grid.riff) == 32
+
+
+def test_a_silent_take_says_so_and_changes_nothing(qtbot, tmp_path):
+    w = listening_window(qtbot, tmp_path, FakeRecorder(silent=True))
+    w.generate_btn.click(); before = w.current
+    w.listen_btn.click()
+    qtbot.waitUntil(lambda: "didn't hear" in w.status_label.text().lower(), timeout=60000)
+    assert w.current == before and w.pattern_grid.riff is None and w.listen_btn.isEnabled()
+
+
+def test_a_recording_problem_is_shown_in_plain_english(qtbot, tmp_path):
+    w = listening_window(qtbot, tmp_path, FakeRecorder(error="Couldn't open the audio input."))
+    w.listen_btn.click()
+    qtbot.waitUntil(lambda: "audio input" in w.status_label.text(), timeout=60000)
+    assert w.listen_btn.isEnabled() and not w.busy_row.isVisible()
+
+
+def test_busy_row_shows_while_listening(qtbot, tmp_path):
+    w = listening_window(qtbot, tmp_path, FakeRecorder())
+    w.show()
+    w.listen_btn.click()
+    assert w.busy_row.isVisible() and "listening" in w.busy_label.text().lower() and not w.listen_btn.isEnabled()
+    qtbot.waitUntil(lambda: w.listen_btn.isEnabled(), timeout=60000)
+    assert not w.busy_row.isVisible()
+
+
+def test_a_normal_generate_clears_the_riff_row(qtbot, tmp_path):
+    w = listening_window(qtbot, tmp_path, FakeRecorder())
+    w.listen_btn.click()
+    qtbot.waitUntil(lambda: w.pattern_grid.riff is not None, timeout=60000)
+    w.generate_btn.click()
+    assert w.pattern_grid.riff is None
+
+
+def test_listen_is_off_until_a_style_is_trained(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites(), recorder=FakeRecorder()); qtbot.addWidget(w)
+    assert not w.listen_btn.isEnabled()
+
+
+def test_settings_remember_the_input(qtbot, tmp_path):
+    w = listening_window(qtbot, tmp_path, FakeRecorder())
+    dlg = SettingsDialog(w); qtbot.addWidget(dlg)
+    assert dlg.input_combo.currentText() == "Scarlett 2i2" and dlg.channel_spin.value() == 2
+    dlg.input_combo.setCurrentText("MacBook Microphone"); dlg.channel_spin.setValue(1)
+    assert (w.engine.settings.input_device, w.engine.settings.input_channel) == ("MacBook Microphone", 0)
+    from groovee import settings as S
+    assert S.load().input_device == "MacBook Microphone"

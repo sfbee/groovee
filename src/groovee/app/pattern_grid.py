@@ -25,6 +25,7 @@ class PatternGrid(QWidget):
         self.pattern: Pattern | None = None
         self._drag = None  # (on/off being painted, last piece bit, last cell index)
         self._dirty = False
+        self.riff: tuple[float, ...] | None = None  # strength of the guitar at each 16th, shown as a row above the drums
         self._before: Pattern | None = None  # pattern as it was when the current drag began
         self._undo: list[Pattern] = []
         self._redo: list[Pattern] = []
@@ -32,12 +33,28 @@ class PatternGrid(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
 
+    def _top(self) -> int:
+        return ROW_H + 6 if self.riff else 0
+
+    def _fit_height(self):
+        self.setMinimumHeight(self._top() + ROW_H * len(PIECES) + 8)
+
     def sizeHint(self):
-        return QSize(600, ROW_H * len(PIECES) + 8)
+        return QSize(600, self._top() + ROW_H * len(PIECES) + 8)
+
+    def set_riff(self, riff: tuple[float, ...] | None):
+        """Show what Groovee heard the guitar play (or None). It must cover exactly the pattern's bars."""
+        if riff is not None and (not self.pattern or len(riff) != 16 * len(self.pattern)):
+            riff = None
+        self.riff = tuple(riff) if riff else None
+        self._fit_height()
+        self.updateGeometry(); self.update()
 
     def set_pattern(self, pattern: Pattern | None):
         """Show a new beat (generated or from favorites); edits to the previous one can't be undone."""
         self.pattern = pattern
+        if self.riff and (not pattern or len(self.riff) != 16 * len(pattern)):
+            self.riff = None; self._fit_height()
         self._undo.clear(); self._redo.clear()
         self.update()
         self.history_changed.emit()
@@ -76,7 +93,11 @@ class PatternGrid(QWidget):
 
     def cell_rect(self, bit: int, bar: int, step: int) -> QRect:
         w = self._cell_w()
-        return QRect(round(self._x(bar, step)), 4 + bit * ROW_H, max(1, round(w) - 1), ROW_H - 2)
+        return QRect(round(self._x(bar, step)), 4 + self._top() + bit * ROW_H, max(1, round(w) - 1), ROW_H - 2)
+
+    def riff_rect(self, bar: int, step: int) -> QRect:
+        w = self._cell_w()
+        return QRect(round(self._x(bar, step)), 4, max(1, round(w) - 1), ROW_H - 2)
 
     def cell_at(self, pos):
         if not self.pattern:
@@ -96,9 +117,8 @@ class PatternGrid(QWidget):
         n = len(self.pattern) * 16
         return min(range(n), key=lambda i: abs(self.cell_rect(bit, i // 16, i % 16).center().x() - x))
 
-    @staticmethod
-    def _nearest_row(y: float) -> int:
-        return min(len(PIECES) - 1, max(0, int((y - 4) // ROW_H)))
+    def _nearest_row(self, y: float) -> int:
+        return min(len(PIECES) - 1, max(0, int((y - 4 - self._top()) // ROW_H)))
 
     def _set(self, bit: int, index: int, on: bool):
         bar, step = divmod(index, 16)
@@ -153,9 +173,22 @@ class PatternGrid(QWidget):
         if not self.pattern:
             p.drawText(self.rect().adjusted(4, 0, 0, 0), Qt.AlignVCenter, "Pick a style and press Generate.")
             return
+        if self.riff:
+            p.setPen(QColor("#ffb62e"))
+            p.drawText(QRect(0, 4, LABEL_W - 6, ROW_H - 2), Qt.AlignVCenter, "guitar")
+            for bar in range(len(self.pattern)):
+                for step in range(16):
+                    v = self.riff[bar * 16 + step]
+                    p.setPen(Qt.NoPen)
+                    base = QColor("#2b2b3a")
+                    hot = QColor("#ffb62e")
+                    mix = lambda a, b: round(a + (b - a) * min(1.0, v))
+                    p.setBrush(QColor(mix(base.red(), hot.red()), mix(base.green(), hot.green()), mix(base.blue(), hot.blue()))
+                               if v > 0 else base)
+                    p.drawRoundedRect(self.riff_rect(bar, step), 3, 3)
         for bit, name in enumerate(PIECES):
             p.setPen(QColor("#b9b8cf"))
-            p.drawText(QRect(0, 4 + bit * ROW_H, LABEL_W - 6, ROW_H - 2), Qt.AlignVCenter, name)
+            p.drawText(QRect(0, 4 + self._top() + bit * ROW_H, LABEL_W - 6, ROW_H - 2), Qt.AlignVCenter, name)
             for bar, steps in enumerate(self.pattern):
                 for step in range(16):
                     r = self.cell_rect(bit, bar, step)

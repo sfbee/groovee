@@ -34,3 +34,27 @@ class DescribeWorker(QThread):
             self.done.emit(self.describer(self.text, self.styles))
         except Exception as e:  # DescribeError carries a plain-English message
             self.failed.emit(str(e))
+
+
+class ListenWorker(QThread):
+    """Records the guitar, then finds its note attacks. Emits (onsets, start_seconds)."""
+    progress = Signal(float)
+    done = Signal(object, float)
+    failed = Signal(str)
+
+    def __init__(self, recorder, bpm: int, bars: int, device: str, channel: int, parent=None):
+        super().__init__(parent)
+        self.recorder, self.bpm, self.bars, self.device, self.channel = recorder, bpm, bars, device, channel
+
+    def run(self):
+        from ..audio.recorder import SR, RecordError
+        from ..audio.riff import detect_onsets
+        try:
+            audio = self.recorder.record(self.bpm, self.bars, device=self.device, channel=self.channel,
+                                         count_in_bars=1, on_progress=self.progress.emit)
+            onsets = detect_onsets(audio, SR)
+            self.done.emit(onsets, 4 * 60.0 / self.bpm)
+        except RecordError as e:
+            self.failed.emit(str(e))
+        except Exception:
+            self.failed.emit("Something went wrong while listening. Check the input in Settings and try again.")

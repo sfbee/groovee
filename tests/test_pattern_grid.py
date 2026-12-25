@@ -160,3 +160,49 @@ def test_history_changed_signal_tracks_availability(qtbot):
     with qtbot.waitSignal(g.history_changed):
         click(g, 2, 0, 1)
     assert g.can_undo()
+
+
+# -- the guitar riff row ------------------------------------------------------
+RIFF = tuple(1.0 if i in (0, 3, 6, 8, 10, 14) else 0.0 for i in range(16)) + tuple([0.0] * 16)
+
+
+def test_riff_row_adds_a_row_above_the_drums_and_shifts_the_cells_down(qtbot):
+    g = grid(qtbot)
+    before, h = g.cell_rect(KICK, 0, 0).top(), g.minimumHeight()
+    g.set_riff(RIFF)
+    assert g.cell_rect(KICK, 0, 0).top() > before and g.minimumHeight() > h
+    g.set_riff(None)
+    assert g.cell_rect(KICK, 0, 0).top() == before and g.minimumHeight() == h
+
+
+def test_cells_still_click_correctly_with_the_riff_row_showing(qtbot):
+    g = grid(qtbot)
+    g.set_riff(RIFF)
+    qtbot.mouseClick(g, Qt.LeftButton, pos=g.cell_rect(2, 0, 3).center())
+    assert g.pattern[0][3] & 4
+
+
+def test_clicking_the_riff_row_changes_nothing(qtbot):
+    g = grid(qtbot)
+    g.set_riff(RIFF)
+    with qtbot.assertNotEmitted(g.changed):
+        qtbot.mouseClick(g, Qt.LeftButton, pos=g.riff_rect(0, 3).center())
+    assert g.pattern == P
+
+
+def test_a_riff_of_the_wrong_length_is_ignored(qtbot):
+    g = grid(qtbot)
+    g.set_riff(tuple([1.0] * 7))
+    assert g.riff is None
+
+
+def test_riff_row_paints(qtbot):
+    g = grid(qtbot); g.set_riff(RIFF)
+    img = g.grab().toImage()
+    assert len({img.pixel(x, g.riff_rect(0, 0).center().y()) for x in range(0, g.width(), 3)}) > 2
+
+
+def test_dragging_down_still_tracks_rows_when_the_riff_row_is_showing(qtbot):
+    g = grid(qtbot); g.set_riff(RIFF)
+    drag(qtbot, g, g.cell_rect(2, 0, 3).center(), g.cell_rect(5, 0, 3).center())
+    assert all(g.pattern[0][3] & (1 << bit) for bit in (2, 3, 4, 5)) and not g.pattern[0][3] & (1 << 6)

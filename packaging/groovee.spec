@@ -15,4 +15,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Groovee", console=Fal
 coll = COLLECT(exe, a.binaries, a.datas, name="Groovee")
 app = BUNDLE(coll, name="Groovee.app", bundle_identifier="app.groovee",
              info_plist={"NSHighResolutionCapable": True, "CFBundleDisplayName": "Groovee",
-                         "LSMinimumSystemVersion": "12.0"})
+                         "LSMinimumSystemVersion": "12.0",
+                         "NSMicrophoneUsageDescription": "Groovee listens to your guitar through the audio interface so it can write drums that fit your riff."})
