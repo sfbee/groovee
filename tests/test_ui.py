@@ -525,3 +525,39 @@ def test_describe_can_ask_for_a_tom_groove(qtbot, tmp_path):
     w.describe_edit.setText("tom heavy"); w.describe_btn.click()
     qtbot.waitUntil(lambda: w.current is not None, timeout=10000)
     assert w.tom_groove_cb.isChecked() and any(s & 64 for b in w.current[0] for s in b)
+
+
+# -- tab editor window ---------------------------------------------------------
+def test_tab_editor_button_opens_an_editor_with_the_current_beat(qtbot, tmp_path):
+    player = FakePlayer()
+    w, _ = ready_window(qtbot, tmp_path, player=player)
+    w.generate()
+    w.tab_editor_btn.click()
+    ed = w._tab_editor
+    qtbot.addWidget(ed)
+    assert ed.bars == list(w.current[0]) and ed.bpm_spin.value() == w.current[1]
+    assert ed.player is player
+
+
+def test_tab_editor_opens_blank_before_any_beat_and_is_reused(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    w.open_tab_editor()
+    first = w._tab_editor
+    qtbot.addWidget(first)
+    assert len(first.bars) == 4 and not any(m for b in first.bars for m in b)
+    w.open_tab_editor()
+    assert w._tab_editor is first  # no pile of windows
+
+
+def test_saving_to_library_from_the_editor_retrains_groovee(qtbot, tmp_path):
+    w, eng = ready_window(qtbot, tmp_path)
+    w.generate()
+    w.open_tab_editor()
+    ed = w._tab_editor
+    qtbot.addWidget(ed)
+    root = eng.settings.library_paths[0]
+    ed.ask_library_target = lambda: (root, "New Band", "Idea")
+    ed.save_to_library()
+    assert (root / "New Band" / "Idea.mid").exists()
+    styles = lambda: [w.style_combo.itemText(i) for i in range(w.style_combo.count())]
+    qtbot.waitUntil(lambda: "New Band" in styles(), timeout=60000)

@@ -21,6 +21,7 @@ from ..favorites import Favorites
 from ..model.generate import NotTrained
 from ..paths import app_support_dir
 from .pattern_grid import PatternGrid
+from .tab_editor import TabEditor
 from .workers import DescribeWorker, TrainWorker
 
 NONE_LABEL = "(none)"
@@ -188,6 +189,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.describer = describer
         self._describe_worker = None
+        self._tab_editor = None
         self._describe_available = (find_claude() is not None) if describe_available is None else describe_available
         self.engine, self.player, self.favorites, self.midi_sender = engine, player, favorites, midi_sender
         self.mcp_push = mcp_push
@@ -207,8 +209,9 @@ class MainWindow(QMainWindow):
 
         head = QHBoxLayout()
         title = QLabel("<h2>Groovee</h2>"); head.addWidget(title); head.addStretch()
+        self.tab_editor_btn = QPushButton("📝 Tab editor"); self.tab_editor_btn.clicked.connect(self.open_tab_editor)
         self.settings_btn = QPushButton("⚙ Settings"); self.settings_btn.clicked.connect(self.open_settings)
-        head.addWidget(self.settings_btn); lay.addLayout(head)
+        head.addWidget(self.tab_editor_btn); head.addWidget(self.settings_btn); lay.addLayout(head)
 
         desc_row = QHBoxLayout()
         self.describe_edit = QLineEdit(); self.describe_edit.setPlaceholderText(
@@ -444,6 +447,16 @@ class MainWindow(QMainWindow):
     def open_kit(self):
         KitDialog(self).exec()
 
+    def open_tab_editor(self):
+        """Point-and-click drum tab editor, started from the current beat. One window at a time."""
+        if self._tab_editor is not None and self._tab_editor.isVisible():
+            self._tab_editor.raise_(); self._tab_editor.activateWindow()
+            return
+        bars, bpm = (list(self.current[0]), self.current[1]) if self.current else (None, self.bpm_spin.value())
+        self._tab_editor = TabEditor(self.player, lambda: list(self.engine.settings.library_paths),
+                                     self.start_training, bars=bars, bpm=bpm)
+        self._tab_editor.show()
+
     def open_settings(self):
         dlg = SettingsDialog(self)
         dlg.exec()
@@ -597,6 +610,8 @@ class MainWindow(QMainWindow):
         if self._worker is not None and self._worker.isRunning():
             if not self._worker.wait(30000):
                 self._worker.terminate(); self._worker.wait()
+        if self._tab_editor is not None:
+            self._tab_editor.close()
         dw = self._describe_worker
         if dw is not None and dw.isRunning() and not dw.wait(2000):
             dw.terminate(); dw.wait()

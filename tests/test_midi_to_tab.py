@@ -95,3 +95,34 @@ def test_drumtab_cli_reports_unusable_files_and_unknown_types(tmp_path, capsys):
     assert main([str(empty), str(odd)]) == 1
     err = capsys.readouterr().err
     assert "empty.mid" in err and "notes.pdf" in err
+
+
+# -- bars <-> text, used by the tab editor ------------------------------------
+from groovee.drums.text_tab import bars_to_tab, parse_tab_bars
+
+
+def test_bars_to_tab_matches_what_midi_to_tab_writes(tmp_path):
+    src = make_midi(tmp_path / "a.mid", [GROOVE] * 5, bpm=170)
+    assert bars_to_tab(extract_bars(src), 170) == midi_to_tab(src)
+
+
+def test_bars_to_tab_without_tempo_or_bars():
+    assert "tempo" not in bars_to_tab([tuple([1] + [0] * 15)], None)
+    assert bars_to_tab([], 120) == "tempo: 120\n"
+
+
+def test_parse_tab_bars_returns_bars_and_first_tempo():
+    bars, bpm = parse_tab_bars("tempo: 150\nHH|x-x-x-x-x-x-x-x-|\nBD|o-------o-------|\nSD|----o-------o---|\n")
+    assert bpm == 150 and len(bars) == 1
+    assert bars[0][0] == 1 | 4 and bars[0][4] == 2 | 4 and bars[0][2] == 4
+
+
+def test_parse_tab_bars_reads_the_text_the_editor_shows(tmp_path):
+    src = make_midi(tmp_path / "a.mid", [GROOVE, GROOVE + [(0, CR), (14, OH), (6, T)]] * 3, bpm=140)
+    bars, bpm = parse_tab_bars(bars_to_tab(extract_bars(src), 140))
+    assert bars == extract_bars(src) and bpm == 140
+
+
+def test_parse_tab_bars_expands_repeats_and_has_no_tempo_when_absent():
+    bars, bpm = parse_tab_bars("repeat: 3\nBD|o---------------|\n")
+    assert len(bars) == 3 and bpm is None

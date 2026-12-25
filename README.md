@@ -20,6 +20,7 @@ Built for macOS, and intended for apple silicon only.
 - **Kit controls:** switch drums on or off and set how hard each is hit.
 - **Describe** (optional): type a request in plain English and Claude picks the settings.
 - **Ableton:** a virtual MIDI port, MIDI clock sync, drag-and-drop `.mid`, or an optional clip push via AbletonMCP.
+- **Tab editor:** a point-and-click editor for drum tabs of up to 64 bars, with live text tab, playback, MIDI and text export, and one-click adding to your library.
 - **Several library folders:** add paths to local midi tab libraries to train the model.
 
 ## Install
@@ -78,6 +79,8 @@ Claude only chooses the settings (style, tempo, bars, fills, kit). The trained m
 - *Clip push (optional):* enable AbletonMCP in Settings to add the beat as a clip on a new track.
 
 ## Writing your own drum tabs
+
+The quickest way is **📝 Tab editor** in the app: click squares to place drum hits, hear them loop, and press **Add to library…** to teach Groovee your own drumming. You can also write the tab as text:
 
 Don't have MIDI for a song? Write the drums as plain text and convert them:
 

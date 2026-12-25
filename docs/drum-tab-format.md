@@ -129,6 +129,19 @@ SD|----o-------o---|
 BD|o-----o-o-------|
 ```
 
+## Editing with the mouse
+
+In Groovee, press **📝 Tab editor** (top right) to open a point-and-click editor. It starts from the beat you're listening to, or from four blank bars.
+
+- Click a square to add or remove a hit. Click and drag to paint a run of hits across a row or down several drums.
+- **+ 4 bars**, **+ 1 bar** and **− Last bar** change the length (1 to 64 bars). **Undo** and **Redo** (⌘Z, ⇧⌘Z) cover every change.
+- **▶ Play** loops the whole tab through Groovee's built-in sound at the tempo you set. Edits restart it.
+- The **text tab** underneath updates as you edit, and **Copy text** puts it on the clipboard.
+- **Open…** reads a `.txt` or `.tab` drum tab, or a `.mid` file. **Save text…** and **Save MIDI…** write the tab out.
+- **Add to library…** saves the tab as a MIDI file in `<your library folder>/<artist>/<song>.mid` and Groovee relearns straight away. This is the quickest way to add your own band's drum parts.
+
+Like the MIDI to text conversion below, the editor keeps what Groovee learns from: the hits on a 16th-note grid, one tom, and a single tempo. Accents, ghost notes and tempo changes are not kept when a file is opened in it.
+
 ## Converting
 
 One tool converts both ways. It picks the direction from the file extension: `.txt` or `.tab` becomes `.mid`, and `.mid` or `.midi` becomes `.txt`. Run it from the project folder (see the README for setup):

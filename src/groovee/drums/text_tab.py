@@ -7,7 +7,7 @@ import mido
 
 from .extract import extract_bars
 from .tempo import extract_tempo
-from .vocab import PIECES
+from .vocab import PIECES, STEPS_PER_BAR, note_to_bit
 
 TPB = 480
 BAR_TICKS = TPB * 4
@@ -42,6 +42,7 @@ class TabSong:
     tempos: list[tuple[int, float]] = field(default_factory=list)     # (tick, bpm)
     total_ticks: int = 0
     title: str = ""
+    tempo_given: bool = False  # False when the default tempo was filled in
 
 
 def _fail(n: int, msg: str):
@@ -139,7 +140,8 @@ def parse_tab(text: str) -> TabSong:
     if tick == 0:
         raise TabError("no drum lines found. Add lines like  BD|o---------------|")
     song.total_ticks = tick
-    if not song.tempos or song.tempos[0][0] != 0:
+    song.tempo_given = bool(song.tempos) and song.tempos[0][0] == 0
+    if not song.tempo_given:
         song.tempos.insert(0, (0, DEFAULT_BPM))
     song.events.sort()
     return song
@@ -178,14 +180,23 @@ _ROWS = (("CC", "crash", "x"), ("RD", "ride", "x"), ("HH", "hat_closed", "x"), (
          ("T", "tom", "o"), ("SD", "snare", "o"), ("BD", "kick", "o"))
 
 
-def midi_to_tab(path: Path) -> str:
-    """Drum tab text for the 4/4 channel-10 bars of a MIDI file, as Groovee reads them.
+def parse_tab_bars(text: str) -> tuple[list[tuple[int, ...]], int | None]:
+    """The tab as Groovee's bars (16 masks each) and its opening tempo (None if the tab doesn't set one).
+    Velocities and tempo changes are dropped, as in midi_to_tab."""
+    song = parse_tab(text)
+    step = TPB // 4
+    grid = [[0] * STEPS_PER_BAR for _ in range(song.total_ticks // BAR_TICKS)]
+    for tick, note, _ in song.events:
+        bit = note_to_bit(note)
+        idx = round(tick / step)
+        if bit is not None and idx // STEPS_PER_BAR < len(grid):
+            grid[idx // STEPS_PER_BAR][idx % STEPS_PER_BAR] |= 1 << bit
+    bpm = round(song.tempos[0][1]) if song.tempo_given else None
+    return [tuple(row) for row in grid], bpm
 
-    Lossy by design: it shows what Groovee learns from. Notes are placed on a 16th-note grid, velocities are
-    dropped, every tom becomes T, and bars that aren't 4/4 are skipped."""
-    bars = extract_bars(Path(path))
-    if not bars:
-        raise TabError("no 4/4 drum notes found in this file")
+
+def bars_to_tab(bars, bpm: int | None = None) -> str:
+    """Drum tab text for a list of bars (16 masks each): the shared writer behind midi_to_tab and the tab editor."""
     used = [(label, bit, ch) for label, piece, ch in _ROWS
             for bit in [PIECES.index(piece)] if any(m & (1 << bit) for b in bars for m in b)]
     sections = [tuple(bars[i:i + BARS_PER_SECTION]) for i in range(0, len(bars), BARS_PER_SECTION)]
@@ -195,10 +206,7 @@ def midi_to_tab(path: Path) -> str:
             grouped[-1] = (sec, grouped[-1][1] + 1)
         else:
             grouped.append((sec, 1))
-    out = []
-    bpm = extract_tempo(Path(path))
-    if bpm:
-        out.append(f"tempo: {bpm}")
+    out = [f"tempo: {bpm}"] if bpm else []
     for sec, times in grouped:
         block = [f"repeat: {times}"] if times > 1 else []
         for label, bit, ch in used:
@@ -206,3 +214,14 @@ def midi_to_tab(path: Path) -> str:
             block.append(f"{label:<2}|{cells}|")
         out.append("\n".join(block))
     return "\n\n".join(out) + "\n"
+
+
+def midi_to_tab(path: Path) -> str:
+    """Drum tab text for the 4/4 channel-10 bars of a MIDI file, as Groovee reads them.
+
+    Lossy by design: it shows what Groovee learns from. Notes are placed on a 16th-note grid, velocities are
+    dropped, every tom becomes T, and bars that aren't 4/4 are skipped."""
+    bars = extract_bars(Path(path))
+    if not bars:
+        raise TabError("no 4/4 drum notes found in this file")
+    return bars_to_tab(bars, extract_tempo(Path(path)))

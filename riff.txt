@@ -1,0 +1,6 @@
+title: My Riff
+tempo: 180
+
+HH|x-x-x-x-x-x-x-x-|
+SD|----o-------o---|
+BD|o-------o-------|
