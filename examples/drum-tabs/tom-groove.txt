@@ -1,0 +1,7 @@
+# The toms play the pulse instead of the hats. Groovee reads all toms as one "tom".
+title: Tom Groove
+tempo: 160
+
+HT|x-x-x-x-x-x-x-x-|
+SD|----o-------o---|
+BD|o-------o---o---|

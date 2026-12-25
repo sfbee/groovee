@@ -1,0 +1,7 @@
+# Fast hardcore: kick doubles up, accents on the one, open hat to end the phrase.
+title: Hardcore Fast
+tempo: 200
+
+HH|X-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-o-|
+SD|----o-------o---|----o-------o---|
+BD|o-o-----o-o-----|o-o-----o-------|

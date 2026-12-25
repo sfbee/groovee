@@ -1,0 +1,17 @@
+# Two sections: a verse on the hats (repeated 4 times), then a chorus on the ride with a crash.
+title: Pop Punk Verse and Chorus
+tempo: 170
+
+# verse
+repeat: 4
+HH|x-x-x-x-x-x-x-x-|
+SD|----o-------o---|
+BD|o-----o-o-------|
+
+# chorus, a little faster
+tempo: 176
+repeat: 4
+CC|x---------------|
+RD|x-x-x-x-x-x-x-x-|
+SD|----o-------o---|
+BD|o-o-----o-o-----|

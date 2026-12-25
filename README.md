@@ -77,6 +77,25 @@ Claude only chooses the settings (style, tempo, bars, fills, kit). The trained m
 - *Keep a beat:* drag **Drag current beat into Ableton** (or any favorite) onto a MIDI track.
 - *Clip push (optional):* enable AbletonMCP in Settings to add the beat as a clip on a new track.
 
+## Writing your own drum tabs
+
+Don't have MIDI for a song? Write the drums as plain text and convert them:
+
+```
+title: My Riff
+tempo: 180
+
+HH|x-x-x-x-x-x-x-x-|
+SD|----o-------o---|
+BD|o-------o-------|
+```
+
+```bash
+.venv/bin/python -m groovee.tab2midi riff.txt -o "~/my-midi/My Band"   # writes a .mid Groovee can learn from
+```
+
+One character is one 16th note, so each bar is 16 characters. The full format (drum names, accents and ghost notes, repeats, tempo changes) is in [`docs/drum-tab-format.md`](docs/drum-tab-format.md), with working files in [`examples/drum-tabs/`](examples/drum-tabs/). The converter is a command-line tool and isn't in the packaged app.
+
 ## How it works
 
 ```
@@ -94,7 +113,7 @@ Groovee trains on "driving" bars, which have a kick on 1, snare on 2 and 4, and 
 ./packaging/build.sh                     # dist/Groovee.app and dist/Groovee.zip (quit Groovee first)
 ```
 
-See `CLAUDE.md` for architecture notes, `docs/superpowers/` for the design and plan, and `README-bandmates.md` for a plain-English guide for non-technical users.
+See `CLAUDE.md` for architecture notes, `docs/drum-tab-format.md` for the text drum-tab format, `docs/superpowers/` for the design and plan, and `README-bandmates.md` for a plain-English guide for non-technical users.
 
 ## Status
 

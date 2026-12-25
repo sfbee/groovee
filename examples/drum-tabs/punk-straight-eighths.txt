@@ -1,0 +1,7 @@
+# Straight eighths: the classic punk drive. Kick on 1 and 3, snare on 2 and 4.
+title: Punk Straight Eighths
+tempo: 180
+
+HH|x-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-x-|x-x-x-x-x-x-x-x-|
+SD|----o-------o---|----o-------o---|----o-------o---|----o-------o---|
+BD|o-------o-------|o-------o-o-----|o-------o-------|o-----o-o-------|
