@@ -10,6 +10,7 @@ from ..drums.extract import extract_bars
 from ..drums.tempo import extract_tempo
 from ..drums.text_tab import TabError, bars_to_tab, parse_tab_bars
 from ..export.midi_out import pattern_to_midi
+from ..tap_tempo import TapTempo
 from .pattern_grid import PatternGrid
 
 BARS_PER_GRID = 4
@@ -30,6 +31,7 @@ class TabEditor(QMainWindow):
         self._undo: list[list] = []
         self._redo: list[list] = []
         self._playing = False
+        self._tap = TapTempo()
         self.grids: list[PatternGrid] = []
         self.setWindowTitle("Groovee Tab Editor")
         self.resize(760, 720)
@@ -45,6 +47,8 @@ class TabEditor(QMainWindow):
         tools = QHBoxLayout()
         self.bpm_spin = QSpinBox(); self.bpm_spin.setRange(60, 260); self.bpm_spin.setValue(max(60, min(260, bpm)))
         tools.addWidget(QLabel("Tempo:")); tools.addWidget(self.bpm_spin); tools.addWidget(QLabel("BPM"))
+        self.tap_btn = QPushButton("Tap"); self.tap_btn.setToolTip("Tap along to a song to set the tempo.")
+        self.tap_btn.clicked.connect(self._tap_clicked); tools.addWidget(self.tap_btn)
         tools.addSpacing(12)
         self.add4_btn = QPushButton("+ 4 bars"); self.add1_btn = QPushButton("+ 1 bar"); self.remove_btn = QPushButton("− Last bar")
         self.undo_btn = QPushButton("↶ Undo"); self.redo_btn = QPushButton("↷ Redo")
@@ -120,6 +124,14 @@ class TabEditor(QMainWindow):
         self._snapshot()
         self._bars[start:start + len(pattern)] = list(pattern)
         self._refresh()
+
+    def _tap_clicked(self):
+        bpm = self._tap.tap()
+        if bpm is None:
+            self.say("Tap the Tap button along with the beat, a few times, to set the tempo.")
+        else:
+            self.bpm_spin.setValue(bpm)
+            self.say(f"Tapped tempo: {bpm} BPM.")
 
     def _tempo_changed(self, _):
         self._refresh()

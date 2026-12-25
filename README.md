@@ -13,7 +13,7 @@ Built for macOS, and intended for apple silicon only.
 ## Features
 
 - **One click:** choose a style (an artist or a genre), press Generate, and the beat plays immediately. You can then edit the pattern in the app, or send it ableton (or other midi clients) as is. 
-- **1–4 bars**, with a suggested tempo for each style (the median tempo of that artist's songs).
+- **1–4 bars**, with a suggested tempo for each style (the median tempo of that artist's songs), or **Tap** along to a song to set the tempo.
 - **Blend** two styles of genres, or artists. 
 - **Edit the beat:** click or drag on the pattern grid to add and remove hits, with undo and redo (⌘Z).
 - **Tom groove:** the toms carry the pulse instead of the hats.
@@ -117,7 +117,7 @@ Groovee trains on "driving" bars, which have a kick on 1, snare on 2 and 4, and 
 ./packaging/build.sh                     # dist/Groovee.app and dist/Groovee.zip (quit Groovee first)
 ```
 
-See `CLAUDE.md` for architecture notes, `docs/drum-tab-format.md` for the text drum-tab format, `docs/superpowers/` for the design and plan, and `README-bandmates.md` for a plain-English guide for non-technical users.
+See `CLAUDE.md` for architecture notes, `docs/drum-tab-format.md` for the text drum-tab format and `docs/superpowers/` for the design and plan.
 
 ## Status
 

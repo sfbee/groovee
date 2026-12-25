@@ -19,6 +19,7 @@ from ..kit import default_kit, kit_from_dict, kit_to_dict
 from ..export.midi_out import pattern_to_midi
 from ..favorites import Favorites
 from ..model.generate import NotTrained
+from ..tap_tempo import TapTempo
 from ..paths import app_support_dir
 from .pattern_grid import PatternGrid
 from .tab_editor import TabEditor
@@ -190,6 +191,7 @@ class MainWindow(QMainWindow):
         self.describer = describer
         self._describe_worker = None
         self._tab_editor = None
+        self._tap = TapTempo()
         self._describe_available = (find_claude() is not None) if describe_available is None else describe_available
         self.engine, self.player, self.favorites, self.midi_sender = engine, player, favorites, midi_sender
         self.mcp_push = mcp_push
@@ -235,6 +237,8 @@ class MainWindow(QMainWindow):
         self.bars_combo = QComboBox(); self.bars_combo.addItems(["1", "2", "3", "4"])
         self.bars_combo.setCurrentText(str(min(4, max(1, s.bars))))
         tempo_row.addWidget(QLabel("Tempo:")); tempo_row.addWidget(self.bpm_spin); tempo_row.addWidget(QLabel("BPM"))
+        self.tap_btn = QPushButton("Tap"); self.tap_btn.setToolTip("Tap along to a song to set the tempo.")
+        self.tap_btn.clicked.connect(self._tap_clicked); tempo_row.addWidget(self.tap_btn)
         self.tempo_hint_btn = QPushButton(); self.tempo_hint_btn.hide()
         self.tempo_hint_btn.clicked.connect(lambda: self._suggested and self.bpm_spin.setValue(self._suggested))
         self.auto_tempo_cb = QCheckBox("Match style tempo"); self.auto_tempo_cb.setChecked(s.auto_tempo)
@@ -338,6 +342,14 @@ class MainWindow(QMainWindow):
         if self._suggested and self.auto_tempo_cb.isChecked():
             self.bpm_spin.setValue(self._suggested)
         self._update_tempo_hint()
+
+    def _tap_clicked(self):
+        bpm = self._tap.tap()
+        if bpm is None:
+            self.say("Tap the Tap button along with the beat, a few times, to set the tempo.")
+        else:
+            self.bpm_spin.setValue(bpm)
+            self.say(f"Tapped tempo: {bpm} BPM.")
 
     def _update_tempo_hint(self):
         sug = self._suggested

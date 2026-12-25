@@ -561,3 +561,31 @@ def test_saving_to_library_from_the_editor_retrains_groovee(qtbot, tmp_path):
     assert (root / "New Band" / "Idea.mid").exists()
     styles = lambda: [w.style_combo.itemText(i) for i in range(w.style_combo.count())]
     qtbot.waitUntil(lambda: "New Band" in styles(), timeout=60000)
+
+
+# -- tap tempo -------------------------------------------------------------------
+class StepClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_tap_tempo_button_sets_the_tempo(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    clock = StepClock()
+    from groovee.tap_tempo import TapTempo
+    w._tap = TapTempo(clock)
+    for t in (0.0, 0.4, 0.8, 1.2):
+        clock.now = t
+        w.tap_btn.click()
+    assert w.bpm_spin.value() == 150
+    assert "150" in w.status_label.text()
+
+
+def test_tap_tempo_first_tap_leaves_the_tempo_alone_and_says_what_to_do(qtbot, tmp_path):
+    w, _ = ready_window(qtbot, tmp_path)
+    before = w.bpm_spin.value()
+    w.tap_btn.click()
+    assert w.bpm_spin.value() == before and "tap" in w.status_label.text().lower()

@@ -162,21 +162,6 @@ One tool converts both ways. It picks the direction from the file extension: `.t
 
 If a file has a mistake, the converter says which file, which line and what's wrong, and carries on with the other files. For example: `riff.txt: line 3: unknown drum 'XX'. Use BD, SD, HH, OH, CC, RD, T (or HT, MT, LT, FT)`.
 
-### MIDI to text
-
-This is handy for checking what Groovee will learn from a file, or for editing a drum part by hand. The text shows the file the way Groovee reads it:
-
-- Only channel-10 drum notes in 4/4 bars are shown. Other bars are skipped.
-- Notes snap to the 16th-note grid, and velocities are dropped, so there are no accents or ghost notes.
-- Every tom becomes `T`. A file whose main hi-hat is note 46 (some Songsterr exports do this) reads as a normal closed hi-hat.
-- Drums that never play in the file are left out. Cymbals are listed first and the kick last, like a printed tab.
-- Bars are grouped four to a section. A run of identical sections becomes `repeat: N`, so a long song with one groove stays short.
-- The tempo is the one the file spends most of its time at. Tempo changes aren't kept.
-
-Converting a text tab to MIDI and back gives the same bars Groovee sees, and so does converting a MIDI file to text and back.
-
-Working examples are in `examples/drum-tabs/`.
-
 ## Using the files in Groovee
 
 1. Put the `.mid` files in a folder named for the artist or band inside your library folder: `my-midi/My Band/riff.mid`. The folder name is the artist name in Groovee.

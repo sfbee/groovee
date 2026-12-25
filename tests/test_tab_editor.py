@@ -183,3 +183,17 @@ def test_starting_bars_and_tempo_can_be_passed_in(qtbot):
     ed = TabEditor(FakePlayer(), bars=bars, bpm=165)
     qtbot.addWidget(ed)
     assert ed.bars == bars and ed.bpm_spin.value() == 165 and not ed.undo_btn.isEnabled()
+
+
+def test_editor_tap_tempo_button_sets_the_tempo(qtbot, editor):
+    from groovee.tap_tempo import TapTempo
+
+    class Clock:
+        now = 0.0
+        def __call__(self): return self.now
+    clock = Clock()
+    editor._tap = TapTempo(clock)
+    for t in (0.0, 0.5, 1.0):
+        clock.now = t
+        editor.tap_btn.click()
+    assert editor.bpm_spin.value() == 120 and "tempo: 120" in editor.text_view.toPlainText()
