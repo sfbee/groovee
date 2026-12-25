@@ -1,10 +1,10 @@
 # Groovee
 
-A one-click drum-beat generator for songwriting. Pick an artist or genre, press **Generate**, and hear a new 4/4 driving drum pattern in that style, then play guitar over it.
+A one-click drum-beat generator to be used as a virtual drummer for songwriting ideas. Pick an artist or genre that you've trained the model for, press **Generate**, and hear a new drum pattern in that style, that can be sent to Ableton or other MIDI devices to play the beat for you to riff along to and generate new song ideas. 
 
-Groovee learns from MIDI drum tabs sourced from directories you configure it to index. 
+Groovee learns from MIDI drum tabs sourced from the directories you configure it to index. 
 
-It utilizes a PyTorch transformer, trained on your machine, to generate the patterns based on your midi tab libraries.
+It utilizes a PyTorch transformer, trained on your machine, to generate the patterns based on your libraries. 
 
 No MIDI tabs are included with the app, and it will need to be trained based on your local libraries you configure it to index.
 
