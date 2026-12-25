@@ -589,3 +589,39 @@ def test_tap_tempo_first_tap_leaves_the_tempo_alone_and_says_what_to_do(qtbot, t
     before = w.bpm_spin.value()
     w.tap_btn.click()
     assert w.bpm_spin.value() == before and "tap" in w.status_label.text().lower()
+
+
+# -- busy indicator (drum stick spinner) ----------------------------------------------
+def test_busy_row_shows_while_learning_and_hides_when_done(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    w.show()
+    assert w.busy_row.isHidden()
+    w.start()
+    assert not w.busy_row.isHidden() and w.spinner.running and "learning" in w.busy_label.text().lower()
+    qtbot.waitUntil(lambda: w.generate_btn.isEnabled(), timeout=60000)
+    assert w.busy_row.isHidden() and not w.spinner.running
+
+
+def test_busy_row_shows_while_asking_claude(qtbot, tmp_path):
+    import threading
+    gate = threading.Event()
+    def slow(text, styles):
+        gate.wait(10)
+        return Request()
+    w = describe_window(qtbot, tmp_path, slow)
+    w.show()
+    w.describe_edit.setText("anything"); w.describe_btn.click()
+    assert not w.busy_row.isHidden() and "claude" in w.busy_label.text().lower()
+    assert w.progress_bar.isHidden()  # no percentage for this one
+    gate.set()
+    qtbot.waitUntil(lambda: w.busy_row.isHidden(), timeout=10000)
+
+
+def test_busy_row_hides_if_learning_fails(qtbot, tmp_path):
+    eng = Engine(Settings(library_paths=[library(tmp_path)]), train_kwargs=FAST)
+    eng.ensure_trained = lambda progress: (_ for _ in ()).throw(RuntimeError("boom"))
+    w = MainWindow(eng, FakePlayer(), Favorites()); qtbot.addWidget(w)
+    w.show(); w.start()
+    qtbot.waitUntil(lambda: "went wrong" in w.status_label.text(), timeout=20000)
+    assert w.busy_row.isHidden()

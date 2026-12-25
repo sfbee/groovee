@@ -21,19 +21,14 @@ from ..favorites import Favorites
 from ..model.generate import NotTrained
 from ..tap_tempo import TapTempo
 from ..paths import app_support_dir
+from .drum_spinner import DrumSpinner
 from .pattern_grid import PatternGrid
+from .theme import accent
 from .stemulate_dialog import StemulateDialog
 from .tab_editor import TabEditor
 from .workers import DescribeWorker, TrainWorker
 
 NONE_LABEL = "(none)"
-STYLE_CSS = """
-QPushButton#generate { font-size: 28px; font-weight: 700; padding: 22px; border-radius: 14px;
-                       background: #e8553d; color: white; }
-QPushButton#generate:disabled { background: #bdbdbd; }
-QPushButton#generate:hover:!disabled { background: #f06a52; }
-QLabel#pattern { font-family: Menlo, monospace; font-size: 12px; }
-"""
 
 
 def pattern_text(pattern: Pattern) -> str:
@@ -205,22 +200,21 @@ class MainWindow(QMainWindow):
         self._retrain_requested = False
         self._count = 0
         self.setWindowTitle("Groovee")
-        self.setStyleSheet(STYLE_CSS)
         s = engine.settings
         root = QWidget(); self.setCentralWidget(root)
         lay = QVBoxLayout(root)
 
         head = QHBoxLayout()
-        title = QLabel("<h2>Groovee</h2>"); head.addWidget(title); head.addStretch()
-        self.stemulate_btn = QPushButton("🎧 Song → MIDI"); self.stemulate_btn.clicked.connect(self.open_stemulate)
-        self.tab_editor_btn = QPushButton("📝 Tab editor"); self.tab_editor_btn.clicked.connect(self.open_tab_editor)
-        self.settings_btn = QPushButton("⚙ Settings"); self.settings_btn.clicked.connect(self.open_settings)
+        title = QLabel("Groovee"); title.setObjectName("title"); head.addWidget(title); head.addStretch()
+        self.stemulate_btn = accent(QPushButton("🎧 Song → MIDI"), "violet"); self.stemulate_btn.clicked.connect(self.open_stemulate)
+        self.tab_editor_btn = accent(QPushButton("📝 Tab editor"), "teal"); self.tab_editor_btn.clicked.connect(self.open_tab_editor)
+        self.settings_btn = accent(QPushButton("⚙ Settings"), "ghost"); self.settings_btn.clicked.connect(self.open_settings)
         head.addWidget(self.stemulate_btn); head.addWidget(self.tab_editor_btn); head.addWidget(self.settings_btn); lay.addLayout(head)
 
         desc_row = QHBoxLayout()
         self.describe_edit = QLineEdit(); self.describe_edit.setPlaceholderText(
             "Describe it: “fast and angry, like early D4, 2 bars, no ride”")
-        self.describe_btn = QPushButton("✨ Describe")
+        self.describe_btn = accent(QPushButton("✨ Describe"), "violet")
         self.describe_edit.returnPressed.connect(self.describe_request)
         self.describe_btn.clicked.connect(self.describe_request)
         desc_row.addWidget(self.describe_edit, 1); desc_row.addWidget(self.describe_btn)
@@ -239,7 +233,7 @@ class MainWindow(QMainWindow):
         self.bars_combo = QComboBox(); self.bars_combo.addItems(["1", "2", "3", "4"])
         self.bars_combo.setCurrentText(str(min(4, max(1, s.bars))))
         tempo_row.addWidget(QLabel("Tempo:")); tempo_row.addWidget(self.bpm_spin); tempo_row.addWidget(QLabel("BPM"))
-        self.tap_btn = QPushButton("Tap"); self.tap_btn.setToolTip("Tap along to a song to set the tempo.")
+        self.tap_btn = accent(QPushButton("Tap"), "teal"); self.tap_btn.setToolTip("Tap along to a song to set the tempo.")
         self.tap_btn.clicked.connect(self._tap_clicked); tempo_row.addWidget(self.tap_btn)
         self.tempo_hint_btn = QPushButton(); self.tempo_hint_btn.hide()
         self.tempo_hint_btn.clicked.connect(lambda: self._suggested and self.bpm_spin.setValue(self._suggested))
@@ -258,7 +252,7 @@ class MainWindow(QMainWindow):
         self.fills_cb.setChecked(s.allow_fills); self.toms_cb.setChecked(s.allow_toms); self.hats_cb.setChecked(s.allow_open_hats)
         for cb in (self.fills_cb, self.toms_cb, self.tom_groove_cb, self.hats_cb):
             cb_row.addWidget(cb)
-        self.kit_btn = QPushButton("🥁 Kit…"); self.kit_btn.clicked.connect(self.open_kit)
+        self.kit_btn = accent(QPushButton("🥁 Kit…"), "amber"); self.kit_btn.clicked.connect(self.open_kit)
         cb_row.addStretch(); cb_row.addWidget(self.kit_btn); lay.addLayout(cb_row)
 
         self.sound_cb = QCheckBox("Play sound in Groovee (untick to hear only Ableton)")
@@ -270,10 +264,19 @@ class MainWindow(QMainWindow):
         self.generate_btn.setEnabled(False); self.generate_btn.clicked.connect(self.generate)
         lay.addWidget(self.generate_btn)
 
+        self.busy_row = QWidget(); busy_lay = QHBoxLayout(self.busy_row); busy_lay.setContentsMargins(0, 0, 0, 0)
+        self.spinner = DrumSpinner(72)
+        busy_text = QVBoxLayout()
+        self.busy_label = QLabel(""); self.busy_label.setObjectName("busy")
+        self.progress_bar = QProgressBar(); self.progress_bar.setRange(0, 100); self.progress_bar.hide()
+        busy_text.addWidget(self.busy_label); busy_text.addWidget(self.progress_bar)
+        busy_lay.addWidget(self.spinner); busy_lay.addLayout(busy_text, 1)
+        self.busy_row.hide(); lay.addWidget(self.busy_row)
+        self._busy: dict[str, str] = {}
         self.pattern_grid = PatternGrid(); self.pattern_grid.changed.connect(self._pattern_edited)
         lay.addWidget(self.pattern_grid)
         hist = QHBoxLayout()
-        self.undo_btn = QPushButton("↶ Undo"); self.redo_btn = QPushButton("↷ Redo")
+        self.undo_btn = accent(QPushButton("↶ Undo"), "ghost"); self.redo_btn = accent(QPushButton("↷ Redo"), "ghost")
         self.undo_btn.clicked.connect(self.pattern_grid.undo); self.redo_btn.clicked.connect(self.pattern_grid.redo)
         self.pattern_grid.history_changed.connect(self._refresh_history)
         hist.addStretch(); hist.addWidget(self.undo_btn); hist.addWidget(self.redo_btn); lay.addLayout(hist)
@@ -282,9 +285,9 @@ class MainWindow(QMainWindow):
         self._refresh_history()
 
         act = QHBoxLayout()
-        self.keep_btn = QPushButton("♥ Keep"); self.save_btn = QPushButton("Save .mid…")
-        self.send_btn = QPushButton("Send to Ableton")
-        self.push_btn = QPushButton("Add as Ableton clip"); self.push_btn.clicked.connect(self.push_clip)
+        self.keep_btn = accent(QPushButton("♥ Keep"), "pink"); self.save_btn = accent(QPushButton("Save .mid…"), "teal")
+        self.send_btn = accent(QPushButton("Send to Ableton"), "violet")
+        self.push_btn = accent(QPushButton("Add as Ableton clip"), "amber"); self.push_btn.clicked.connect(self.push_clip)
         for b in (self.keep_btn, self.save_btn, self.send_btn, self.push_btn):
             b.setEnabled(False); act.addWidget(b)
         self.keep_btn.clicked.connect(self.keep); self.save_btn.clicked.connect(self.save_midi)
@@ -298,8 +301,6 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.favorites_list)
         rm = QPushButton("Remove favorite"); rm.clicked.connect(self.remove_favorite); lay.addWidget(rm)
 
-        self.progress_bar = QProgressBar(); self.progress_bar.setRange(0, 100); self.progress_bar.hide()
-        lay.addWidget(self.progress_bar)
         self.status_label = QLabel(engine.message); self.status_label.setWordWrap(True)
         lay.addWidget(self.status_label)
 
@@ -383,6 +384,21 @@ class MainWindow(QMainWindow):
         self.push_btn.setVisible(self.engine.settings.enable_ableton_mcp)
         self.push_btn.setEnabled(self.current is not None)
 
+    # -- busy indicator ------------------------------------------------
+    def _busy_on(self, reason: str, text: str, progress: bool = False):
+        self._busy[reason] = text
+        self.busy_label.setText(text)
+        self.progress_bar.setVisible(progress or "train" in self._busy)
+        self.busy_row.show(); self.spinner.start()
+
+    def _busy_off(self, reason: str):
+        self._busy.pop(reason, None)
+        if self._busy:
+            self.busy_label.setText(list(self._busy.values())[-1])
+            self.progress_bar.setVisible("train" in self._busy)
+        else:
+            self.busy_row.hide(); self.spinner.stop(); self.progress_bar.hide()
+
     # -- library / training -------------------------------------------
     def choose_folder(self) -> Path | None:
         d = QFileDialog.getExistingDirectory(self, "Choose a folder of MIDI files")
@@ -407,19 +423,23 @@ class MainWindow(QMainWindow):
         self._retrain_requested = False
         self.generate_btn.setEnabled(False)
         self.say("Learning your drummers…")
-        self.progress_bar.setValue(0); self.progress_bar.show()
+        self.progress_bar.setValue(0); self._busy_on("train", "Learning your drummers…", progress=True)
         self._worker = TrainWorker(self.engine)
         self._worker.progress.connect(lambda f: self.progress_bar.setValue(int(f * 100)))
         self._worker.finished_ok.connect(self._training_done)
-        self._worker.failed.connect(lambda m: self.say(f"Something went wrong while learning: {m}"))
+        self._worker.failed.connect(self._training_failed)
         self._worker.start()
+
+    def _training_failed(self, message: str):
+        self._busy_off("train")
+        self.say(f"Something went wrong while learning: {message}")
 
     def _training_done(self):
         if self._retrain_requested:
             self._worker.wait()
             self.start_training()
             return
-        self.progress_bar.hide()
+        self._busy_off("train")
         prev, prev_b = self.style_combo.currentText(), self.blend_combo.currentText()
         styles = self.engine.artists() + self.engine.genres()
         self.style_combo.clear(); self.style_combo.addItems(styles)
@@ -486,6 +506,7 @@ class MainWindow(QMainWindow):
         styles = self.engine.artists() + self.engine.genres()
         self.describe_btn.setEnabled(False)
         self.say("Asking Claude…")
+        self._busy_on("describe", "Asking Claude…")
         w = self._describe_worker = DescribeWorker(self.describer, text, styles, self)
         w.done.connect(self._describe_done); w.failed.connect(self._describe_failed)
         w.finished.connect(self._describe_finished)
@@ -493,6 +514,7 @@ class MainWindow(QMainWindow):
 
     def _describe_finished(self):
         self._describe_worker = None
+        self._busy_off("describe")
         self.describe_btn.setEnabled(True)
 
     def _describe_failed(self, message: str):

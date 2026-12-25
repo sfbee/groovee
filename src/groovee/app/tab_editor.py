@@ -13,6 +13,7 @@ from ..export.midi_out import pattern_to_midi
 from ..library.names import plain_name
 from ..tap_tempo import TapTempo
 from .pattern_grid import PatternGrid
+from .theme import accent
 
 BARS_PER_GRID = 4
 MAX_BARS = 64
@@ -40,20 +41,21 @@ class TabEditor(QMainWindow):
         lay = QVBoxLayout(root)
 
         files = QHBoxLayout()
-        for text, slot in (("Open…", self.open_clicked), ("Save text…", self.save_text_clicked),
-                           ("Save MIDI…", self.save_midi_clicked), ("Add to library…", self.save_to_library)):
-            b = QPushButton(text); b.clicked.connect(slot); files.addWidget(b)
+        for text, slot, colour in (("Open…", self.open_clicked, "ghost"), ("Save text…", self.save_text_clicked, "teal"),
+                                   ("Save MIDI…", self.save_midi_clicked, "teal"), ("Add to library…", self.save_to_library, "amber")):
+            b = accent(QPushButton(text), colour); b.clicked.connect(slot); files.addWidget(b)
         files.addStretch(); lay.addLayout(files)
 
         tools = QHBoxLayout()
         self.bpm_spin = QSpinBox(); self.bpm_spin.setRange(60, 260); self.bpm_spin.setValue(max(60, min(260, bpm)))
         tools.addWidget(QLabel("Tempo:")); tools.addWidget(self.bpm_spin); tools.addWidget(QLabel("BPM"))
-        self.tap_btn = QPushButton("Tap"); self.tap_btn.setToolTip("Tap along to a song to set the tempo.")
+        self.tap_btn = accent(QPushButton("Tap"), "teal"); self.tap_btn.setToolTip("Tap along to a song to set the tempo.")
         self.tap_btn.clicked.connect(self._tap_clicked); tools.addWidget(self.tap_btn)
         tools.addSpacing(12)
-        self.add4_btn = QPushButton("+ 4 bars"); self.add1_btn = QPushButton("+ 1 bar"); self.remove_btn = QPushButton("− Last bar")
-        self.undo_btn = QPushButton("↶ Undo"); self.redo_btn = QPushButton("↷ Redo")
-        self.play_btn = QPushButton("▶ Play"); self.stop_btn = QPushButton("■ Stop")
+        self.add4_btn = accent(QPushButton("+ 4 bars"), "ghost"); self.add1_btn = accent(QPushButton("+ 1 bar"), "ghost")
+        self.remove_btn = accent(QPushButton("− Last bar"), "ghost")
+        self.undo_btn = accent(QPushButton("↶ Undo"), "ghost"); self.redo_btn = accent(QPushButton("↷ Redo"), "ghost")
+        self.play_btn = accent(QPushButton("▶ Play"), "teal"); self.stop_btn = accent(QPushButton("■ Stop"), "pink")
         for b in (self.add4_btn, self.add1_btn, self.remove_btn, self.undo_btn, self.redo_btn, self.play_btn, self.stop_btn):
             tools.addWidget(b)
         tools.addStretch(); lay.addLayout(tools)

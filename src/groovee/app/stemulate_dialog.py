@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 
 from ..stemulate_link import artist_folder, find_stemulate, launch
 from ..tap_tempo import TapTempo
+from .theme import accent
 
 INTRO = ("<b>Make MIDI drums from a song you own.</b><br>"
          "Stemulate listens to a song file and writes out its drum part as MIDI, and Groovee learns from it. "
@@ -52,14 +53,14 @@ class StemulateDialog(QDialog):
         self.artist_edit = QLineEdit(); self.artist_edit.setPlaceholderText("Artist or band name")
         row.addWidget(QLabel("Artist:")); row.addWidget(self.artist_edit, 1)
         self.tempo_spin = QSpinBox(); self.tempo_spin.setRange(60, 260); self.tempo_spin.setValue(window.bpm_spin.value())
-        self.tap_btn = QPushButton("Tap")
+        self.tap_btn = accent(QPushButton("Tap"), "teal")
         row.addWidget(QLabel("Tempo:")); row.addWidget(self.tempo_spin); row.addWidget(QLabel("BPM")); row.addWidget(self.tap_btn)
         lay.addLayout(row)
 
         btns = QHBoxLayout()
-        self.open_btn = QPushButton("Open Stemulate")
-        self.copy_btn = QPushButton("Copy folder path")
-        self.find_btn = QPushButton("Find Stemulate…"); self.find_btn.hide()
+        self.open_btn = accent(QPushButton("Open Stemulate"), "teal")
+        self.copy_btn = accent(QPushButton("Copy folder path"), "ghost")
+        self.find_btn = accent(QPushButton("Find Stemulate…"), "ghost"); self.find_btn.hide()
         for b in (self.open_btn, self.copy_btn, self.find_btn):
             btns.addWidget(b)
         btns.addStretch(); lay.addLayout(btns)
@@ -70,7 +71,7 @@ class StemulateDialog(QDialog):
         self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(self.status_label)
         limits = QLabel(LIMITS); limits.setWordWrap(True); lay.addWidget(limits)
-        self.update_btn = QPushButton("Done: learn from it"); lay.addWidget(self.update_btn)
+        self.update_btn = accent(QPushButton("Done: learn from it"), "amber"); lay.addWidget(self.update_btn)
 
         self.tap_btn.clicked.connect(self._tapped)
         self.open_btn.clicked.connect(self.open_stemulate)

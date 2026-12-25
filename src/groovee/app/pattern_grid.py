@@ -149,17 +149,17 @@ class PatternGrid(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QColor("#cccccc"))
+        p.setPen(QColor("#b9b8cf"))
         if not self.pattern:
             p.drawText(self.rect().adjusted(4, 0, 0, 0), Qt.AlignVCenter, "Pick a style and press Generate.")
             return
         for bit, name in enumerate(PIECES):
-            p.setPen(QColor("#cccccc"))
+            p.setPen(QColor("#b9b8cf"))
             p.drawText(QRect(0, 4 + bit * ROW_H, LABEL_W - 6, ROW_H - 2), Qt.AlignVCenter, name)
             for bar, steps in enumerate(self.pattern):
                 for step in range(16):
                     r = self.cell_rect(bit, bar, step)
                     on = bool(steps[step] & (1 << bit))
                     p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(COLORS[name]) if on else QColor("#3a3a3a" if step % 4 == 0 else "#2e2e2e"))
+                    p.setBrush(QColor(COLORS[name]) if on else QColor("#3a3a50" if step % 4 == 0 else "#2b2b3a"))
                     p.drawRoundedRect(r, 3, 3)
