@@ -22,6 +22,7 @@ from ..model.generate import NotTrained
 from ..tap_tempo import TapTempo
 from ..paths import app_support_dir
 from .pattern_grid import PatternGrid
+from .stemulate_dialog import StemulateDialog
 from .tab_editor import TabEditor
 from .workers import DescribeWorker, TrainWorker
 
@@ -211,9 +212,10 @@ class MainWindow(QMainWindow):
 
         head = QHBoxLayout()
         title = QLabel("<h2>Groovee</h2>"); head.addWidget(title); head.addStretch()
+        self.stemulate_btn = QPushButton("🎧 Song → MIDI"); self.stemulate_btn.clicked.connect(self.open_stemulate)
         self.tab_editor_btn = QPushButton("📝 Tab editor"); self.tab_editor_btn.clicked.connect(self.open_tab_editor)
         self.settings_btn = QPushButton("⚙ Settings"); self.settings_btn.clicked.connect(self.open_settings)
-        head.addWidget(self.tab_editor_btn); head.addWidget(self.settings_btn); lay.addLayout(head)
+        head.addWidget(self.stemulate_btn); head.addWidget(self.tab_editor_btn); head.addWidget(self.settings_btn); lay.addLayout(head)
 
         desc_row = QHBoxLayout()
         self.describe_edit = QLineEdit(); self.describe_edit.setPlaceholderText(
@@ -458,6 +460,9 @@ class MainWindow(QMainWindow):
 
     def open_kit(self):
         KitDialog(self).exec()
+
+    def open_stemulate(self):
+        StemulateDialog(self).exec()
 
     def open_tab_editor(self):
         """Point-and-click drum tab editor, started from the current beat. One window at a time."""

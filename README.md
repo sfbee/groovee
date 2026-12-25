@@ -20,6 +20,7 @@ Built for macOS, and intended for apple silicon only.
 - **Kit controls:** switch drums on or off and set how hard each is hit.
 - **Describe** (optional): type a request in plain English and Claude picks the settings.
 - **Ableton:** a virtual MIDI port, MIDI clock sync, drag-and-drop `.mid`, or an optional clip push via AbletonMCP.
+- **Song → MIDI:** a guided hand-off to Stemulate, which transcribes drum MIDI from your own recordings into your library.
 - **Tab editor:** a point-and-click editor for drum tabs of up to 64 bars, with live text tab, playback, MIDI and text export, and one-click adding to your library.
 - **Several library folders:** add paths to local midi tab libraries to train the model.
 
@@ -77,6 +78,17 @@ Claude only chooses the settings (style, tempo, bars, fills, kit). The trained m
 - *Live audition:* Groovee opens a MIDI port named **Groovee** at launch. On a MIDI track with a drum instrument (for example Superior Drummer 3), set *MIDI From* to `Groovee` and arm the track. Press **Send to Ableton** and the beat plays through your plugin. Untick **Play sound in Groovee** to hear only Ableton. To make Live follow Groovee's tempo, turn on **Sync** for the Groovee input in Live's MIDI preferences (Groovee sends MIDI clock).
 - *Keep a beat:* drag **Drag current beat into Ableton** (or any favorite) onto a MIDI track.
 - *Clip push (optional):* enable AbletonMCP in Settings to add the beat as a clip on a new track.
+
+## Making MIDI from songs you own
+
+No MIDI for a song? **🎧 Song → MIDI** (top right) walks you through turning a recording you own into drum MIDI with [Stemulate](third_party/stemulate/), a separate local tool that separates the drums from the mix and transcribes them:
+
+1. Type the artist's name. Groovee makes a folder for them in your library.
+2. Set the tempo (tap along to the song if you don't know it).
+3. **Open Stemulate**, choose the audio file, tick **Drums**, and paste the artist folder into its **Groovee folder** box. The path is already on your clipboard. Press **Transcribe**.
+4. Back in Groovee, press **Done: learn from it**.
+
+Stemulate estimates the drums from the audio (kick, snare and closed hi-hat only), so expect some mistakes. It needs the right tempo and a song that starts on the first beat. Groovee keeps only the bars that sound like a driving groove. Install Stemulate from the source in `third_party/stemulate/` (its README has the steps), or from its own release, and Groovee finds `Stemulate.app` in Applications.
 
 ## Writing your own drum tabs
 

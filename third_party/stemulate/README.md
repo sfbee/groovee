@@ -1,0 +1,188 @@
+# Stemulate
+
+**v0.1.3 • MIT • local song-to-MIDI and tablature workstation**
+
+Stemulate transcribes audio recordings and stems you supply from your own local files. It does not search for songs, download recordings, synthesize accompaniment, or fill missing parts. It separates a mix into estimated stems, transcribes detected notes, and exports individual Standard MIDI Files, a multi-track arrangement and estimated guitar/bass tablature. Everything is processed locally; the first Demucs run may download its pretrained **model weights**, not music.
+
+## Install on an Apple Silicon Mac
+
+Open Terminal in this repository. Install prerequisites (Homebrew assumed):
+
+```bash
+brew install ffmpeg libsndfile uv
+uv python install 3.10
+PYTHON="$(uv python find 3.10)" ./scripts/install-macos.sh
+.venv/bin/stemulate
+```
+
+Use native ARM64 Python, not Rosetta. Python 3.10 is the upstream Basic Pitch Apple Silicon compatibility target; it is end-of-life and should be isolated in this local venv. The app's core works on newer Python but the model extras may not. For model compatibility this release pins Torch/Torchaudio 2.5.1 and Basic Pitch 0.4.0. Do not load untrusted Torch checkpoints; use the upstream Demucs named models only. The Mac dependency set was resolved, **not installed on actual macOS hardware**. See [verification](docs/VERIFICATION.md).
+
+On Linux, use Python 3.10, system FFmpeg and libsndfile, and install with:
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e '.[desktop,models,mcp,test]'
+python -m pip check
+stemulate-cli doctor
+stemulate
+```
+
+On Linux the default PyPI Torch wheels may pull large GPU libraries; install matching official CPU Torch/Torchaudio 2.5.1 wheels first if desired. On macOS auto uses MPS if PyTorch reports it available, with per-operation CPU fallback enabled unless explicitly overridden. A failed MPS separation retries on CPU, and the desktop uses CPU for subsequent Auto jobs in the same session. Both pitch runtime choices use the bundled isolated ONNX CPU network; pitch faults retry using shorter windows.
+
+For a no-model core/test install (no transcription of non-silent pitched audio), use `pip install -e '.[desktop,test]'`.
+
+## Desktop workflow
+
+1. Choose a local audio file (WAV, MP3, FLAC, AIFF, M4A, OGG or AAC) or a folder of already isolated stems.
+2. Pick an output folder (e.g. `/Volumes/beef stew/Stemulate`).
+3. Choose separation model: six stems (guitar/piano experimental) or standard four stems. Choose CPU if you encounter MPS issues.
+4. Set the song BPM if known (default 120), guitar/bass tuning (MIDI numbers low → high), and maximum fret. This BPM is MIDI metadata, not automatic beat detection; note onset times remain in seconds.
+5. Select the instruments to transcribe. Optionally select a custom drum map, a trusted external drum adapter, or an existing Groovee MIDI import folder.
+6. Stem cache is on by default: matching source bytes and separation model reuse verified local WAV stems from the output folder's hidden .stemulate-cache directory. Uncheck the cache to force a fresh separation. All stems remain in the project, even if you select only some for MIDI/tab.
+7. Click **Transcribe**. The desktop stays responsive; progress is stage-based and indeterminate. Current release has no mid-job cancellation; wait for completion. Click **Open output** to find the exports.
+
+Stem folder filenames must be `drums`, `bass`, `guitar`, `piano`, `vocals`, or `other` with a supported audio extension. Use only the stems you actually have; missing stems are not reconstructed. Stems should share the same start time. Multiple guitars must be transcribed as separate jobs using separately supplied stems if needed; the app cannot distinguish rhythm and lead reliably from a mix.
+
+## CLI
+
+```bash
+source .venv/bin/activate
+stemulate-cli doctor
+stemulate-cli transcribe "/path/to/your-recording.wav" \
+  --output "$HOME/Stemulate" --bpm 185 --device auto
+
+stemulate-cli transcribe "/path/to/my-stems" \
+  --output "/Volumes/beef stew/Stemulate" --pitch-runtime cpu \
+  --guitar 38,45,50,55,59,64 --bass 26,33,38,43 \
+  --drum-map docs/drum-map.example.json
+```
+
+The second example configures drop-D guitar and bass. Standard six-string tuning is 40,45,50,55,59,64; standard bass is 28,33,38,43. See `stemulate-cli transcribe --help`.
+
+## Output
+
+Each run creates a new uniquely named project. A failed run does not overwrite earlier results.
+
+```text
+your-recording-YYYYMMDD-HHMMSS-xxxxxxxx/
+  manifest.json
+  stems/
+    guitar.wav
+    bass.wav
+    drums.wav
+    ...
+  midi/
+    guitar.mid
+    bass.mid
+    drums.mid
+    arrangement.mid
+    ...
+  events/
+    guitar.csv
+    bass.csv
+    drums.csv
+    ...
+  tabs/
+    guitar.txt
+    guitar.tsv
+    bass.txt
+    bass.tsv
+```
+
+The manifest identifies each detected stem, model, note count, device, tunings, file paths, and limitations. CSV events store detected start/end seconds, MIDI pitch and velocity. TXT tab is string/fret-oriented and labeled with onset seconds; TSV retains exact durations and marks unplaceable notes with empty string/fret fields. The MIDI export retains those notes even if no available string/fret fits. Pitch bends are not exported. Repeated overlapping same-pitch events are shortened/collapsed for valid MIDI note-off handling.
+
+### Ableton Live 12
+
+Drag `arrangement.mid` into Arrangement View (or individual files onto dedicated MIDI tracks). Import audio stems at the same start position. Each pitched track is on a separate MIDI channel; drums are on General MIDI channel 10. Assign your instrument plugins or Drum Rack. This is a file workflow, not a guarantee that the DAW automatically loads any particular instrument. A constant tempo is embedded, so use the same BPM in Live to preserve absolute event timing.
+
+For the optional Ableton MCP bridge, see [integrations](docs/INTEGRATIONS.md). It discovers the actual available tools before any explicit tool call. No Ableton server command names are guessed.
+
+### Groovee and Roland V-Drums
+
+Supply an existing Groovee import/reference folder in the UI or pass `--groovee-dir` to export a uniquely named copy of the drum MIDI. Existing copies are not overwritten. This is a filesystem adapter, not a verified Groovee API integration.
+
+See [integrations](docs/INTEGRATIONS.md) for drum-map JSON and the external model adapter. Adjust mapping to your Roland module's configured note assignments; no hardware-specific map is assumed.
+
+## Feature status
+
+| Capability | Status |
+|---|---|
+| Desktop GUI, CLI, local file/stem ingest | Implemented; GUI smoke-tested |
+| Individual Standard MIDI and format-1 multi-track export | Implemented; tested |
+| Tab string/fret assignment, custom tuning, text and TSV | Implemented; heuristic; tested |
+| FFmpeg PCM conversion and project manifest | Implemented; tested |
+| Demucs four/six-stem separation and MPS → CPU retry | Adapter implemented; actual model inference not tested here |
+| Basic Pitch instrument-specific frequency/threshold profiles | Implemented; real ONNX load and silence inference tested |
+| Default drum detection (kick, snare, closed hat) | Experimental onset/spectral estimator, not a trained model |
+| External dedicated drum transcription model | Configured JSON/argv interface; no bundled trained drum model |
+| Groovee file copy | Implemented; test passes |
+| Ableton manual MIDI import | Implemented as standard MIDI export; Live not tested |
+| Ableton MCP stdio discovery/call | Optional generic CLI adapter; live server not tested |
+| Tempo/key/section recognition, multi-guitar identification, Guitar Pro/MusicXML export, embedded playback, app bundle | Not implemented |
+
+The six-source model is upstream experimental; piano and isolated guitar may be poor. Basic Pitch is instrument-agnostic: profiles tailor detection thresholds/ranges but are not separately trained models. Distortion, layered chords, bleed, transients, unusual tunings and polyphonic drums are difficult. Tabs approximate fingering; validate by ear. No claims of note accuracy on real songs have been made.
+
+## Developer workflow
+
+```bash
+python -m pip install -e '.[test]'
+python -m unittest discover -s tests -v
+QT_QPA_PLATFORM=offscreen python tests/gui_smoke.py  # desktop extra installed
+```
+
+See [BMAD-style plan](docs/BMAD.md), [architecture](docs/ARCHITECTURE.md), [verification](docs/VERIFICATION.md) and [integration contracts](docs/INTEGRATIONS.md). The included CI workflow tests the dependency-light core on Linux and macOS when pushed to GitHub. No remote repository has been created. The archive includes the local Git repository.
+
+## Upstream projects
+
+- [Demucs](https://github.com/facebookresearch/demucs) — MIT source, pretrained weights subject to upstream terms.
+- [Basic Pitch](https://github.com/spotify/basic-pitch) — Apache-2.0 source and upstream model distribution.
+- [PySide6 / Qt for Python](https://doc.qt.io/qtforpython-6/) — upstream licensing applies.
+- [ONNX Runtime](https://onnxruntime.ai/) and [PyTorch](https://pytorch.org/).
+- FFmpeg — license depends on installed build; executed separately.
+
+The MIT license covers this application's own code, not dependencies, model checkpoints, or the supplied recordings.
+
+## v0.1.2 workflow improvements
+
+- Settings, checkboxes, paths, tuning and cache preference persist with Qt settings.
+- **Previous project…** accepts a prior Stemulate project (including v0.1.0/0.1.1 projects) and bypasses Demucs. **Reuse these stems** selects the just-completed project. Selected missing stems are reported and skipped; selecting only unavailable stems yields an error.
+- The automatic cache matches SHA-256 of supplied input bytes, separation model and cache schema. Complete stem sets are stored atomically and verified against their WAV checksums when reused. Cache is local to the chosen output folder and uses additional disk space; with Stemulate closed, remove the hidden .stemulate-cache directory if you want to free that space. This does not remove exported project stems. Cache off neither reads nor writes the cache.
+- Progress assigns estimated weight to separation (45%), selected stems (50%) and export (5%); Demucs progress and completed pitch windows refine the estimate. ETA is rough and may be recalculated, especially during retry or model initialization.
+- Known optional-runtime warnings and intermediate progress noise are hidden from the desktop, but the full raw diagnostics are captured in app.log when launched by the macOS app launcher.
+- CLI example: stemulate-cli transcribe "/path/to/song.wav" --instruments drums bass guitar --device cpu. Pass --no-cache to bypass automatic reuse; use a project directory as input to reuse its stems.
+
+## v0.1.3 — Stemulate (formerly StemScribe)
+
+The app, distribution, Python package and CLI are now Stemulate: use
+`stemulate`, `stemulate-cli`, and `python -m stemulate.gui`. The new desktop launcher is Stemulate.app.
+Existing StemScribe projects remain compatible with Previous project… and
+Reuse these stems. As of v0.1.4, the default output is always ~/Stemulate. A saved previous default of ~/StemScribe migrates once to ~/Stemulate; custom paths remain unchanged. The first GUI launch copies missing
+preferences from the legacy Qt settings once, without changing the old
+preferences. Existing .stemscribe-cache directories are reused if present;
+new caches use .stemulate-cache. The manifest schema and cache key are unchanged.
+
+## v0.1.4 — WAV batch processing and navigation
+
+- Click **WAV batch folder…**, choose a local folder, confirm settings, and click
+  **Transcribe**. Each directly contained .wav/.WAV file is treated as a separate
+  mixed recording, in case-insensitive alphabetical order. Nested folders and
+  non-WAV files are not included; **Stem folder…** retains its existing meaning.
+- The queue displays per-file status, errors, and unique result project paths.
+  Select a saved row to inspect its tracks, open it, or reuse its stems. The
+  **Open batch output** button opens the destination folder.
+- Jobs run sequentially, in separate worker processes, using the selected
+  settings for every song. A failure does not prevent later songs from running.
+  Auto device switches to CPU for later files if MPS fails. Progress is
+  file-weighted, not duration-weighted; no batch ETA is claimed.
+- **Stop after current file** allows the current job to finish and marks the
+  rest not processed. Already published outputs are preserved. Re-running a
+  batch creates new projects and may reuse the separation cache.
+- Each Saved path in the transcription log is clickable and opens that folder
+  using the system file manager (Finder on macOS).
+- The previous default output path migrates once to ~/Stemulate, without
+  moving existing files. The old per-output-directory stem cache remains
+  available if you explicitly select the old output folder.
+- CLI: `stemulate-cli transcribe "/path/to/wav folder" --batch --output ~/Stemulate --device cpu`.
+  The command returns nonzero if any file fails; successful projects remain.

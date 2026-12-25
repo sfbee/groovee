@@ -27,6 +27,7 @@ class Settings:
     play_sound: bool = True
     auto_tempo: bool = True
     kit: dict = field(default_factory=dict)
+    stemulate_app: str = ""  # where the user keeps Stemulate.app, if not in a standard place
 
 
 def _file() -> Path:

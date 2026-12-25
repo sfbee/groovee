@@ -10,6 +10,7 @@ from ..drums.extract import extract_bars
 from ..drums.tempo import extract_tempo
 from ..drums.text_tab import TabError, bars_to_tab, parse_tab_bars
 from ..export.midi_out import pattern_to_midi
+from ..library.names import plain_name
 from ..tap_tempo import TapTempo
 from .pattern_grid import PatternGrid
 
@@ -246,12 +247,6 @@ class TabEditor(QMainWindow):
         pattern_to_midi(tuple(self._bars), self.bpm_spin.value(), Path(path))
         self.say(f"Saved {Path(path).name}.")
 
-    @staticmethod
-    def _plain_name(value: str) -> str | None:
-        value = (value or "").strip()
-        bad = not value or value.startswith(".") or any(c in value for c in "/\\:")
-        return None if bad else value
-
     def save_to_library(self):
         if not self._library_paths():
             self.say("Add a library folder in Groovee's Settings first, then this beat can go into it.")
@@ -260,7 +255,7 @@ class TabEditor(QMainWindow):
         if not target:
             return
         root, artist, name = target
-        artist, name = self._plain_name(artist), self._plain_name(name)
+        artist, name = plain_name(artist), plain_name(name)
         if not artist or not name:
             self.say("Please give the artist and song a plain name (no slashes).")
             return

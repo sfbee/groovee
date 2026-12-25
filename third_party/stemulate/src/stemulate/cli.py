@@ -1,0 +1,77 @@
+import argparse
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import sys
+from .compat import default_output
+from .batch import discover_wavs, run_batch
+from .domain import Config, GUITAR, BASS, STEMS
+from .pipeline import transcribe, export_groovee
+
+def tuning(value):
+    try:
+        return tuple(int(part.strip()) for part in value.split(","))
+    except ValueError as e:
+        raise argparse.ArgumentTypeError("Use comma-separated MIDI pitches, low to high.") from e
+
+def doctor():
+    print(f"Python {sys.version.split()[0]}")
+    print(f"FFmpeg: {shutil.which('ffmpeg') or 'MISSING'}")
+    for name in ("numpy", "PySide6", "torch", "torchaudio", "demucs", "basic_pitch", "onnxruntime", "mcp"):
+        print(f"{name}: {'present (import not tested)' if importlib.util.find_spec(name) else 'MISSING'}")
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="stemulate-cli")
+    subs = parser.add_subparsers(dest="command", required=True)
+    subs.add_parser("doctor")
+    p = subs.add_parser("transcribe", help="Transcribe a local audio file or named stem directory")
+    p.add_argument("source", type=Path)
+    p.add_argument("--batch", action="store_true", help="Process each WAV directly in this folder as a separate song")
+    p.add_argument("--output", type=Path, default=default_output())
+    p.add_argument("--bpm", type=float, default=120)
+    p.add_argument("--device", choices=["auto", "cpu", "mps"], default="auto")
+    p.add_argument("--separator", choices=["htdemucs_6s", "htdemucs"], default="htdemucs_6s")
+    p.add_argument("--pitch-runtime", choices=["auto", "cpu"], default="cpu")
+    p.add_argument("--guitar", type=tuning, default=GUITAR)
+    p.add_argument("--bass", type=tuning, default=BASS)
+    p.add_argument("--max-fret", type=int, default=24)
+    p.add_argument("--drum-map", type=Path)
+    p.add_argument("--drum-adapter", type=Path)
+    p.add_argument("--groovee-dir", type=Path)
+    p.add_argument("--instruments", nargs="+", choices=STEMS, default=STEMS)
+    p.add_argument("--no-cache", dest="reuse_cache", action="store_false")
+    g = subs.add_parser("groovee-copy")
+    g.add_argument("project", type=Path)
+    g.add_argument("target", type=Path)
+    m = subs.add_parser("mcp", help="Explicit optional stdio MCP tool discovery/call")
+    m.add_argument("config", type=Path)
+    m.add_argument("--tool")
+    m.add_argument("--arguments", default="{}", help="JSON object for chosen tool")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "doctor":
+            doctor()
+        elif args.command == "transcribe":
+            params = vars(args).copy()
+            del params["command"]
+            batch = params.pop("batch")
+            cfg = Config(**params)
+            if batch:
+                files = discover_wavs(cfg.source)
+                result = run_batch(cfg, files)
+                return 1 if result.failed or result.skipped else 0
+            transcribe(cfg)
+        elif args.command == "groovee-copy":
+            print(export_groovee(args.project, args.target))
+        else:
+            import asyncio
+            from .integration import mcp_request
+            print(asyncio.run(mcp_request(args.config, args.tool, json.loads(args.arguments))))
+        return 0
+    except Exception as exc:
+        print(f"Stemulate: {exc}", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())

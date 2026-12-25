@@ -1,0 +1,68 @@
+# Verification report — v0.1.0
+
+## Executed in the Linux build workspace
+
+- Python 3.12.16: 15 core unit/integration tests passed, including real FFmpeg silent WAV conversion, individual/combined MIDI structure, channels and timing, tab assignment and held strings, duplicate stem detection, custom drum map and external adapter validation, silent projects, atomic failure, Groovee copy.
+- Python 3.10.22 with NumPy 1.26.4: core tests also executed.
+- Qt for Python / PySide6-Essentials 6.8.3: offscreen GUI test actually selected a local silent drum stem, clicked Transcribe, waited for the background worker, verified the result table and MIDI output; exited successfully.
+- Basic Pitch 0.4.0 with ONNX Runtime 1.23.2: installed in a separate Python 3.10 environment. Real bundled ONNX model loaded and predicted no notes on a one-second silent WAV.
+- Basic Pitch's resampy dependency requires pkg_resources; newer setuptools removed it. Reproduction failed before pinning setuptools below 81, succeeded after adding the constraint.
+- uv resolved the full desktop/model/mcp/test package set for Python 3.10, aarch64-apple-darwin. See requirements-macos-arm64.txt. This is a resolver snapshot, not a native Mac installation test.
+- Upstream API references checked: https://github.com/spotify/basic-pitch (predict, Model, supported runtimes); https://github.com/facebookresearch/demucs (named models, CLI, device, stem names and six-stem limits).
+
+## Not executed
+
+- Full Demucs separation with model weights; no Torch/Demucs installation or model run in this workspace.
+- Actual macOS native installation, MPS fallback on Apple hardware, CoreML execution.
+- Pitched song transcription accuracy, drum accuracy, multiple overlapping guitars, or tab accuracy against ground truth.
+- Ableton Live or Groovee application integration beyond filesystem copy and generic bridge implementation.
+- GitHub Actions on hosted runners.
+- Commercial recordings or generated musical test passages: none supplied or bundled.
+
+## Repeat locally
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+QT_QPA_PLATFORM=offscreen .venv/bin/python tests/gui_smoke.py
+.venv/bin/stemulate-cli doctor
+.venv/bin/python -m pip check
+```
+
+Next, run a real supplied stem and a supplied mix on your Mac and inspect the manifest, individual MIDI and arrangement in Live. Compare transcription against the original stem by ear. If auto device fails, choose CPU for separation and pitch. Install-time resolution and silent inference cannot measure musical fidelity.
+
+## v0.1.1 stability hotfix
+
+Reported Mac log stopped at Basic Pitch prediction on bass without a Python traceback. Root signal not confirmed. Desktop jobs and pitched stems are now isolated subprocesses with faulthandler and streamed logs. Both pitch runtime choices select ONNX CPU, with constrained threads, 45-second core windows and 2 seconds of context, and a shorter 10-second retry with Numba JIT disabled. This can alter estimated durations around boundaries. The pinned Basic Pitch 0.4.0 ONNX adapter is initialized directly to avoid its generic model constructor probing CoreML.
+
+19 tests pass, including simulated signal termination, retry behavior, window ownership and actual job subprocess handling of silence. Real Basic Pitch ONNX child inference returned no events on silence. The fix is not tested on Apple Silicon or on the user's source recording.
+
+## v0.1.2 workflow update
+
+23 core tests pass on Python 3.10 with NumPy 1.26.4, including existing crash isolation and MIDI tests plus cache reuse, content/model invalidation, corrupted cache bypass, selected tracks, prior-project reuse, progress events, and simulated MPS failure with automatic per-operation fallback enabled and actual failure details logged. Offscreen PySide6 6.8.3 workflow smoke verifies instrument choices, persisted preferences, 100% progress, retaining unselected stems, and a second reuse job. No actual Demucs or MPS hardware run was performed for this release. ETA is a stage-weighted approximation and not a benchmark.
+
+## v0.1.3 Stemulate rebrand
+
+25 core tests pass, including preservation and migration of legacy Qt
+preferences, project defaults and model-cache selection. Offscreen Qt workflow
+passed under the new identity, including legacy preference migration.
+An offline wheel upgrade in a Linux test environment confirmed that the
+old and new distributions coexist and the new CLI is available.
+The updater and full installer passed shell syntax checks and simulated
+macOS installer lifecycle checks, including application replacement and
+failure preservation. The full installer was not run on actual macOS hardware.
+
+## v0.1.4 batch and navigation update
+
+29 core tests passed on Python 3.10; sequential discovery, failure
+continuation, auto-device fallback, weighted progress, graceful stop,
+and one-time default migration covered. Both offscreen GUI workflow tests
+passed using isolated settings. The batch GUI smoke uses two real isolated
+silent-WAV jobs with pre-seeded separation cache and one simulated invalid
+file, verifies separate MIDI outputs, selected project details, hyperlink
+targets with spaces/ampersands, and intercepts the OS URL-open call.
+Native Finder opening and actual Apple Silicon separation remain untested.
+
+The full installer passed simulated fresh-install, upgrade, checksum and
+rollback checks. The offline updater passed simulated install/verify
+rollback and both legacy and current installation root checks; the actual
+0.1.3 to 0.1.4 wheel upgrade succeeded in the Linux test environment.
