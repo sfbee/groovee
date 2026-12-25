@@ -18,7 +18,7 @@ BD|o-------o-------|
 Convert it:
 
 ```bash
-.venv/bin/python -m groovee.tab2midi riff.txt
+.venv/bin/python -m groovee.drumtab riff.txt
 ```
 
 That writes `riff.mid` next to the text file.
@@ -131,20 +131,36 @@ BD|o-----o-o-------|
 
 ## Converting
 
-From the project folder (see the README for setup):
+One tool converts both ways. It picks the direction from the file extension: `.txt` or `.tab` becomes `.mid`, and `.mid` or `.midi` becomes `.txt`. Run it from the project folder (see the README for setup):
 
 ```bash
-# one tab, writes riff.mid beside it
-.venv/bin/python -m groovee.tab2midi riff.txt
+# text tab -> MIDI, writes riff.mid beside it
+.venv/bin/python -m groovee.drumtab riff.txt
 
-# choose the output name
-.venv/bin/python -m groovee.tab2midi riff.txt -o "Riff.mid"
+# MIDI -> text tab, writes song.txt beside it
+.venv/bin/python -m groovee.drumtab song.mid
+
+# choose the output name (one file at a time)
+.venv/bin/python -m groovee.drumtab riff.txt -o "Riff.mid"
 
 # a whole folder of tabs into an artist folder in your library
-.venv/bin/python -m groovee.tab2midi tabs/*.txt -o "~/my-midi/My Band"
+.venv/bin/python -m groovee.drumtab tabs/*.txt -o "~/my-midi/My Band"
 ```
 
-If a tab has a mistake, the converter says which file, which line and what's wrong, and carries on with the other files. For example: `riff.txt: line 3: unknown drum 'XX'. Use BD, SD, HH, OH, CC, RD, T (or HT, MT, LT, FT)`.
+If a file has a mistake, the converter says which file, which line and what's wrong, and carries on with the other files. For example: `riff.txt: line 3: unknown drum 'XX'. Use BD, SD, HH, OH, CC, RD, T (or HT, MT, LT, FT)`.
+
+### MIDI to text
+
+This is handy for checking what Groovee will learn from a file, or for editing a drum part by hand. The text shows the file the way Groovee reads it:
+
+- Only channel-10 drum notes in 4/4 bars are shown. Other bars are skipped.
+- Notes snap to the 16th-note grid, and velocities are dropped, so there are no accents or ghost notes.
+- Every tom becomes `T`. A file whose main hi-hat is note 46 (some Songsterr exports do this) reads as a normal closed hi-hat.
+- Drums that never play in the file are left out. Cymbals are listed first and the kick last, like a printed tab.
+- Bars are grouped four to a section. A run of identical sections becomes `repeat: N`, so a long song with one groove stays short.
+- The tempo is the one the file spends most of its time at. Tempo changes aren't kept.
+
+Converting a text tab to MIDI and back gives the same bars Groovee sees, and so does converting a MIDI file to text and back.
 
 Working examples are in `examples/drum-tabs/`.
 

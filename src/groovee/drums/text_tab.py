@@ -5,6 +5,10 @@ from pathlib import Path
 
 import mido
 
+from .extract import extract_bars
+from .tempo import extract_tempo
+from .vocab import PIECES
+
 TPB = 480
 BAR_TICKS = TPB * 4
 VALID_BAR_LENGTHS = (4, 8, 16, 32)
@@ -165,3 +169,40 @@ def tab_to_midi(text: str, path: Path) -> Path:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     mid.save(str(path))
     return Path(path)
+
+
+# -- MIDI -> tab -------------------------------------------------------------
+BARS_PER_SECTION = 4
+# (label, piece, hit character) from the top of the page to the bottom, like a printed drum tab
+_ROWS = (("CC", "crash", "x"), ("RD", "ride", "x"), ("HH", "hat_closed", "x"), ("OH", "hat_open", "x"),
+         ("T", "tom", "o"), ("SD", "snare", "o"), ("BD", "kick", "o"))
+
+
+def midi_to_tab(path: Path) -> str:
+    """Drum tab text for the 4/4 channel-10 bars of a MIDI file, as Groovee reads them.
+
+    Lossy by design: it shows what Groovee learns from. Notes are placed on a 16th-note grid, velocities are
+    dropped, every tom becomes T, and bars that aren't 4/4 are skipped."""
+    bars = extract_bars(Path(path))
+    if not bars:
+        raise TabError("no 4/4 drum notes found in this file")
+    used = [(label, bit, ch) for label, piece, ch in _ROWS
+            for bit in [PIECES.index(piece)] if any(m & (1 << bit) for b in bars for m in b)]
+    sections = [tuple(bars[i:i + BARS_PER_SECTION]) for i in range(0, len(bars), BARS_PER_SECTION)]
+    grouped: list[tuple[tuple, int]] = []  # (section, times in a row)
+    for sec in sections:
+        if grouped and grouped[-1][0] == sec:
+            grouped[-1] = (sec, grouped[-1][1] + 1)
+        else:
+            grouped.append((sec, 1))
+    out = []
+    bpm = extract_tempo(Path(path))
+    if bpm:
+        out.append(f"tempo: {bpm}")
+    for sec, times in grouped:
+        block = [f"repeat: {times}"] if times > 1 else []
+        for label, bit, ch in used:
+            cells = "|".join("".join(ch if m & (1 << bit) else "-" for m in bar) for bar in sec)
+            block.append(f"{label:<2}|{cells}|")
+        out.append("\n".join(block))
+    return "\n\n".join(out) + "\n"

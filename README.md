@@ -91,10 +91,11 @@ BD|o-------o-------|
 ```
 
 ```bash
-.venv/bin/python -m groovee.tab2midi riff.txt -o "~/my-midi/My Band"   # writes a .mid Groovee can learn from
+.venv/bin/python -m groovee.drumtab riff.txt -o "~/my-midi/My Band"   # writes a .mid Groovee can learn from
+.venv/bin/python -m groovee.drumtab song.mid                          # the other way: writes song.txt
 ```
 
-One character is one 16th note, so each bar is 16 characters. The full format (drum names, accents and ghost notes, repeats, tempo changes) is in [`docs/drum-tab-format.md`](docs/drum-tab-format.md), with working files in [`examples/drum-tabs/`](examples/drum-tabs/). The converter is a command-line tool and isn't in the packaged app.
+One character is one 16th note, so each bar is 16 characters. The full format (drum names, accents and ghost notes, repeats, tempo changes) is in [`docs/drum-tab-format.md`](docs/drum-tab-format.md), with working files in [`examples/drum-tabs/`](examples/drum-tabs/). The same tool turns any `.mid` into a text tab so you can see or edit what Groovee learns from. It is a command-line tool and isn't in the packaged app.
 
 ## How it works
 
